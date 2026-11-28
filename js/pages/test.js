@@ -36,7 +36,8 @@ const ATTACK_BACKOFF_SLOTS = 4;
 const ATTACK_SPRING_MS = 700;
 const ATTACK_RECOVER_MS = 2500;
 const spring = (p) => 1 - Math.exp(-6 * p) * Math.cos(10 * p); // damped spring, overshoots then settles
-// How notes are presented. Mutually exclusive.
+// How notes are presented: read them (default), memorize them (optionally from a timed flash preview),
+// or hear them. Mutually exclusive.
 const PRESENTATIONS = [
   ["default", "note"],
   ["memory", "eyeOff"],
@@ -52,6 +53,7 @@ const MODES = [
   ["attack", "bolt"],
   ["zen", "mountain"],
 ];
+const MODE_ICONS = Object.fromEntries(MODES);
 const DEFAULT_OCTAVE = { treble: 4, bass: 2, grand: 3 }; // octave of the Z key per clef
 // Settings that need a new test vs. ones that only change how it looks.
 const RESTART_KEYS = new Set([
@@ -87,8 +89,6 @@ const MIDI_MENU = [
 let root, els, test, view, piano, resizeObserver, cleanups, ticker, earTimer;
 let resultChartObserver;
 let flashFrame, flashTimer;
-const FLASH_CARET_MS = 140; // allow the staff's 120 ms caret transition to finish
-const FLASH_FADE_MS = 400; // matches the staff's note opacity transition
 let resultsShownAt = 0;
 let menuChange = false; // a settings change made from the MIDI menu keeps the results screen up
 
@@ -278,11 +278,9 @@ function stopAutoplay() {
 
 
 /**
- * Labeled number choices fold on all screens. Unlabeled choices fold on compact screens.
+ * Number choices (group size, length, flash duration) show only the selected one; clicking it slides
+ * the others in, and a pick (or a click elsewhere) folds them away again (style.css: .number-pick).
  */
-const numberPick = (buttons) => `<span class="number-pick">${buttons}</span>`;
-const COMPACT_BAR = window.matchMedia("(max-width: 700px), (max-height: 500px)"); // as in style.css
-
 function foldNumberPicks(except = null) {
   els.config.querySelectorAll(".number-pick.open").forEach((p) => p !== except && p.classList.remove("open"));
 }
@@ -304,7 +302,7 @@ function renderConfig() {
     return {
       id: key,
       html: `<span class="number-pick-label" aria-hidden="true">${icon(symbol)}:</span>
-        <span class="number-pick foldable-pick" role="group" aria-label="${title}">
+        <span class="number-pick" role="group" aria-label="${title}">
           ${choices.map((v) => button(key, v, units ? `${v / units}s` : v, null, v === value)).join("")}
           ${custom(key, false)}
         </span>`,
@@ -334,18 +332,7 @@ function renderConfig() {
   const modes = testModes(s);
   groups.push({ id: "modes", html: MODES.map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode, !modes.includes(mode))).join("") });
   const valueKey = MODE_VALUES[s.mode];
-  if (valueKey === "notesCount") {
-    groups.push(labeledPick(valueKey, "note", TEST_NUMBERS[valueKey].title));
-  } else if (valueKey) {
-    const values = quickPicks(s, valueKey);
-    groups.push({
-      id: `lengths-${s.mode}`,
-      html: numberPick(
-        values.map((v) => button(valueKey, v, v, null, s[valueKey] === v)).join("") +
-          custom(valueKey, !values.includes(s[valueKey]), s[valueKey]),
-      ),
-    });
-  }
+  if (valueKey) groups.push(labeledPick(valueKey, MODE_ICONS[s.mode], TEST_NUMBERS[valueKey].title));
   syncGroups(els.configMode, groups);
   markConfigWrap();
 }
@@ -403,7 +390,7 @@ function syncGroups(container, groups) {
       grow = animate;
     }
     if (el.dataset.html !== html) {
-      const previousWidth = el.querySelector(".foldable-pick") ? el.offsetWidth : 0;
+      const previousWidth = el.querySelector(".number-pick") ? el.offsetWidth : 0;
       el.innerHTML = html;
       el.dataset.html = html;
       if (previousWidth && previousWidth !== el.offsetWidth) {
@@ -421,13 +408,14 @@ function syncGroups(container, groups) {
 
 /** Edit the current value and its quick picks in the same prompt. */
 async function askTestNumber(key) {
-  const { title, min, max, units = 1, presetsKey } = TEST_NUMBERS[key];
+  const { title, min, max, units = 1, step = 1, presetsKey } = TEST_NUMBERS[key];
   const r = await askNumber({
     title,
     value: settings.get(key) / units,
     min: min / units,
     max: max / units,
-    step: 1 / units,
+    step: step / units,
+    decimals: Math.log10(units),
     presets: settings.get(presetsKey).map((v) => v / units),
   });
   if (!r) return;
@@ -443,7 +431,7 @@ async function onConfigClick(e) {
   btn.blur();
   const pick = btn.closest(".number-pick");
   foldNumberPicks(pick);
-  if (pick && (COMPACT_BAR.matches || pick.classList.contains("foldable-pick"))) {
+  if (pick) {
     // folded: the click unfolds it; unfolded: picking the selected one again just folds it
     if (!pick.classList.contains("open")) return pick.classList.add("open");
     if (btn.classList.contains("active") && !btn.dataset.action) return pick.classList.remove("open");
@@ -728,16 +716,34 @@ function stopTimers() {
   ticker = earTimer = null;
 }
 
+// ---- memory flash ----
+
+// Each batch shows for flashDuration (test.flashPreview), then hides until it's played. Between batches
+// input waits (test.flashPause) while the finished batch holds ("advance"), fades out ("fade-out") and the
+// caret goes back ("return"), then the next batch fades in ("enter"); "retry" waits out a wrong note's
+// shake before the batch shows again. The clock stops while input waits.
+const FLASH_LEAVING = ["advance", "fade-out", "return"]; // the finished batch is still on the staff
+const FLASH_FADED = ["fade-out", "return", "enter"];
+const FLASH_CARET_MS = 140; // allow the staff's 120 ms caret transition to finish
+const FLASH_FADE_MS = 400; // matches the staff's note opacity transition
+const FLASH_RETRY_MS = 450; // the staff's error flash and shake
+
+function setFlashPause(phase) {
+  test.flashPause = phase;
+  if (phase) test.engine.pause(performance.now());
+  else test.engine.resume(performance.now());
+}
+
 // Start the timer after the batch has had a frame to paint.
 function flashBatch(fadeIn = false) {
   clearTimeout(flashTimer);
   cancelAnimationFrame(flashFrame);
-  test.flashPause = fadeIn ? "enter" : null;
+  setFlashPause(fadeIn ? "enter" : null);
   test.flashPreview = true;
   draw();
   flashFrame = requestAnimationFrame(() => {
     flashFrame = requestAnimationFrame(() => {
-      test.flashPause = null;
+      setFlashPause(null);
       if (fadeIn) els.staff.querySelector("svg.staff")?.classList.remove("flash-faded");
       flashTimer = setTimeout(hideFlashNotes, test.cfg.flashDuration + (fadeIn ? FLASH_FADE_MS : 0));
     });
@@ -745,13 +751,13 @@ function flashBatch(fadeIn = false) {
 }
 
 function advanceFlashBatch() {
-  test.flashPause = "advance";
+  setFlashPause("advance");
   flashTimer = setTimeout(() => {
-    test.flashPause = "fade-out";
+    setFlashPause("fade-out");
     els.staff.querySelector("svg.staff")?.classList.add("flash-faded");
     flashTimer = setTimeout(() => {
       if (test.engine.state === "done") return showResults();
-      test.flashPause = "return";
+      setFlashPause("return");
       view?.resetFlashCaret();
       flashTimer = setTimeout(() => flashBatch(true), FLASH_CARET_MS);
     }, FLASH_FADE_MS);
@@ -796,7 +802,7 @@ function paceFor(cfg) {
 function paceFrame() {
   const { engine, pace } = test;
   if (!pace || engine.state !== "running") return;
-  view?.setGhost?.(1 + ((performance.now() - engine.startTime) / 60000) * pace);
+  view?.setGhost?.(1 + (engine.elapsed(performance.now()) / 60000) * pace);
   test.paceRaf = requestAnimationFrame(paceFrame);
 }
 
@@ -1160,12 +1166,12 @@ function onWrong(index) {
     view?.rewind(from);
   };
   if (cfg.flash) {
-    test.flashPause = "retry";
+    setFlashPause("retry");
     flashTimer = setTimeout(() => {
-      engine.rewind(index - index % cfg.memoryBatch);
+      engine.rewind(index - (index % cfg.memoryBatch));
       flashBatch();
       renderCounter();
-    }, 450); // Let the staff's error flash and shake finish before moving the caret.
+    }, FLASH_RETRY_MS);
   } else if (cfg.ear) {
     const wrongs = (test.wrongs.get(index) ?? 0) + 1;
     test.wrongs.set(index, wrongs);
@@ -1190,7 +1196,7 @@ function onStart() {
   }
   if (test.pace) test.paceRaf = requestAnimationFrame(paceFrame);
   ticker = setInterval(() => {
-    if (test.cfg.mode === "time" && performance.now() - test.engine.startTime >= test.cfg.timeLimit * 1000) {
+    if (test.cfg.mode === "time" && test.engine.elapsed(performance.now()) >= test.cfg.timeLimit * 1000) {
       finish(test.engine.startTime + test.cfg.timeLimit * 1000);
     } else renderCounter();
   }, 100);
@@ -1288,7 +1294,7 @@ function renderCounter() {
   if (!engine || engine.state !== "running") return void (els.counter.textContent = "");
   const { mode, timeLimit } = test.cfg;
   const main =
-    mode === "notes" ? `${engine.index}/${engine.items.length}` : mode === "time" ? Math.max(0, Math.ceil(timeLimit - (performance.now() - engine.startTime) / 1000)) : engine.index;
+    mode === "notes" ? `${engine.index}/${engine.items.length}` : mode === "time" ? Math.max(0, Math.ceil(timeLimit - engine.elapsed(performance.now()) / 1000)) : engine.index;
   const html = `<span>${main}</span>${test.pace ? `<span class="speed">pace ${Math.round(test.pace)} npm</span>` : ""}`;
   if (els.counter.dataset.html !== html) {
     els.counter.innerHTML = html;
@@ -1338,7 +1344,7 @@ function draw({ enter = null, fast = false } = {}) {
   if (cfg.flash) staffSpace = fitStaffSpace(width, staffSpace, capacity + 1, layout);
   const memory = cfg.memory && !cfg.flash;
   const pageOf = (i) => Math.floor(Math.min(i, engine.items.length - 1) / capacity);
-  const leavingFlash = ["advance", "fade-out", "return"].includes(test.flashPause);
+  const leavingFlash = FLASH_LEAVING.includes(test.flashPause);
   const page = pageOf(leavingFlash ? engine.index - 1 : engine.index);
   const pageStart = page * capacity;
 
@@ -1365,7 +1371,7 @@ function draw({ enter = null, fast = false } = {}) {
     const items = engine.items.slice(a, b);
     const handle = renderStaff(holder, { ...layout, items, indexOffset: a, barEvery: dividerEvery(s, cfg), width, staffSpace, caretStyle: s.caretStyle, smoothCaret: s.smoothCaret, fixedCaret: cfg.flash });
     handle.svg.classList.toggle("flash-answer", cfg.flash && !test.flashPreview);
-    handle.svg.classList.toggle("flash-faded", ["fade-out", "return", "enter"].includes(test.flashPause));
+    handle.svg.classList.toggle("flash-faded", FLASH_FADED.includes(test.flashPause));
     items.forEach((_, k) => handle.setState(k, engine.states[a + k]));
     return { handle, holder, startIndex: a, count: b - a };
   });

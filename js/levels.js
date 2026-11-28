@@ -1,7 +1,7 @@
 // Ranked difficulty levels: fixed notation settings everyone can compete on (locally for now).
 // A test is ranked when its settings match a level, its length is a ranked length, notes are read
 // in the default presentation, and no hints were used. Anything else is "practice".
-import { PRESENTATION_KEYS, migrateFlash, settings } from "./settings.js";
+import { PRESENTATION_KEYS, settings } from "./settings.js";
 import { presentationOf, setPresentation } from "./profiles.js";
 
 export const LEVELS = [
@@ -53,8 +53,7 @@ const LEVEL_KEYS = [...new Set(LEVELS.flatMap((l) => Object.keys(l.settings)))];
 
 let remembered = (() => {
   try {
-    const saved = JSON.parse(localStorage.getItem(CUSTOM_KEY));
-    return saved && migrateFlash(saved);
+    return JSON.parse(localStorage.getItem(CUSTOM_KEY));
   } catch {
     return null;
   }
@@ -82,7 +81,7 @@ export function applyLevel(id) {
 /** Back to the settings you had before picking a level (if any were remembered). */
 export function restoreCustom() {
   if (!matchingLevel(settings.all()) || !remembered) return;
-  if ("memoryFlash" in remembered) settings.set("memoryFlash", remembered.memoryFlash);
+  // Presentation first: switching it brings back its own settings, which the remembered ones then override.
   setPresentation(presentationOf(remembered));
   for (const key of LEVEL_KEYS) if (key in remembered) settings.set(key, remembered[key]);
 }

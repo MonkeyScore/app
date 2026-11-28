@@ -56,13 +56,17 @@ export const OPTIONS = {
   fontFamily: ["Roboto Mono", "Lexend Deca", "Fira Code", "Source Code Pro", "Nunito"],
 };
 
+/**
+ * Numbers set from the test bar: any whole number in [min, max], plus editable quick picks (presetsKey).
+ * `units`: the prompt shows value / units (flash duration: ms shown as seconds); `step`: its stepper's step.
+ */
 export const TEST_NUMBERS = {
   notesCount: { title: "notes per test", min: 1, max: 999, presetsKey: "notesPresets", presets: OPTIONS.notesCount },
   timeLimit: { title: "seconds per test", min: 5, max: 3600, presetsKey: "timePresets", presets: OPTIONS.timeLimit },
   attackSpeed: { title: "attack starting speed (npm)", min: 1, max: 400, presetsKey: "attackPresets", presets: OPTIONS.attackSpeed },
   memoryBatch: { title: "notes to memorize", min: 1, max: 32, presetsKey: "memoryPresets", presets: OPTIONS.memoryBatch },
   earBatch: { title: "notes heard in a row", min: 2, max: 8, presetsKey: "earPresets", presets: OPTIONS.earBatch },
-  flashDuration: { title: "flash preview (seconds)", min: 100, max: 10000, presetsKey: "flashDurationPresets", presets: [500, 1000, 2000, 3000], units: 1000 },
+  flashDuration: { title: "flash preview (seconds)", min: 100, max: 10000, presetsKey: "flashDurationPresets", presets: [500, 1000, 2000, 3000], units: 1000, step: 100 },
 };
 const testNumbers = Object.entries(TEST_NUMBERS);
 export const TEST_PRESET_KEYS = testNumbers.map(([, { presetsKey }]) => presetsKey);
@@ -140,25 +144,13 @@ const VALIDATORS = {
 };
 const isValid = (key, value) => (VALIDATORS[key] ? VALIDATORS[key](value) : (OPTIONS[key]?.includes(value) ?? false));
 
-export const testModes = (values) => isFlash(values) ? OPTIONS.mode.filter((mode) => mode !== "attack") : OPTIONS.mode;
-
-/** Older settings and share links used Flash as a separate presentation. */
-export function migrateFlash(values) {
-  if (values.flash !== true) return values;
-  return {
-    ...values,
-    memory: true,
-    ear: false,
-    memoryFlash: true,
-    memoryBatch: values.flashBatch ?? DEFAULTS.memoryBatch,
-    memoryPresets: values.flashPresets ?? DEFAULTS.memoryPresets,
-  };
-}
+/** Test modes available with these settings (flash has no attack mode). */
+export const testModes = (values) => (isFlash(values) ? OPTIONS.mode.filter((mode) => mode !== "attack") : OPTIONS.mode);
 
 function load() {
   const values = { ...DEFAULTS };
   try {
-    const saved = migrateFlash(JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"));
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
     for (const key in DEFAULTS) if (key in saved && isValid(key, saved[key])) values[key] = saved[key];
   } catch {
     // unreadable or blocked storage: fall back to defaults
@@ -185,13 +177,17 @@ export const settings = {
   set(key, value) {
     if (!isValid(key, value) || values[key] === value) return;
     if (key === "mode" && !testModes(values).includes(value)) return;
+    const before = values;
     values = { ...values, [key]: value };
+    // Presentations are mutually exclusive, and flash has no attack mode.
     if (value === true && PRESENTATION_KEYS.includes(key)) {
       for (const presentation of PRESENTATION_KEYS) values[presentation] = presentation === key;
     }
     if (isFlash(values) && values.mode === "attack") values.mode = "notes";
     save(values);
-    for (const fn of listeners) fn(key, value);
+    // Announce the key that was set, then any it changed along with it.
+    const changed = [key, ...Object.keys(values).filter((k) => k !== key && values[k] !== before[k])].map((k) => [k, values[k]]);
+    for (const [k, v] of changed) for (const fn of listeners) fn(k, v);
   },
   reset() {
     const changed = Object.keys(DEFAULTS).filter((k) => values[k] !== DEFAULTS[k]);

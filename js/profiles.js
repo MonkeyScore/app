@@ -1,4 +1,4 @@
-// Separate test settings per presentation, since each is a different kind of
+// Separate test settings per presentation (default / memory / ear), since each is a different kind of
 // difficulty: switching presentation saves the current settings to the one you leave and brings back
 // the ones you last used in the other. A presentation used for the first time starts from the current ones.
 import { PRESENTATION_KEYS, settings } from "./settings.js";
@@ -14,6 +14,7 @@ export const PROFILE_KEYS = [
 
 export const presentationOf = (s) => (s.ear ? "ear" : s.memory ? "memory" : "default");
 
+/** Switch presentation in one step (settings.set turns the others off), so each switch loads one profile. */
 export function setPresentation(presentation) {
   if (presentation === "default") {
     for (const key of PRESENTATION_KEYS) settings.set(key, false);
@@ -36,10 +37,7 @@ function save() {
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (!saved || typeof saved !== "object") return {};
-    const { flash, ...stored } = saved;
-    if (flash && !stored.memory) stored.memory = flash;
-    return stored;
+    return saved && typeof saved === "object" ? saved : {};
   } catch {
     return {};
   }
@@ -61,7 +59,7 @@ export function initProfiles() {
   settings.subscribe(onChange);
 }
 
-function onChange(key) {
+function onChange(key, value) {
   if (settings.isResetting()) {
     // "reset settings": every presentation starts over from the defaults
     current = presentationOf(settings.all());
@@ -77,8 +75,8 @@ function onChange(key) {
     profiles[next] = snapshot();
     return save();
   }
-  if (PROFILE_KEYS.includes(key) || key === "memoryFlash") {
-    profiles[current] = snapshot();
+  if (PROFILE_KEYS.includes(key)) {
+    profiles[current] = { ...profiles[current], [key]: value };
     save();
   }
 }

@@ -1,6 +1,6 @@
 // Share settings as a link: chosen groups of settings go into the URL (?s=...), and opening such a
 // link applies them (then removes them from the address bar).
-import { DEFAULTS, PRESENTATION_KEYS, TEST_NUMBERS, TEST_PRESET_KEYS, migrateFlash, settings } from "./settings.js";
+import { DEFAULTS, PRESENTATION_KEYS, TEST_NUMBERS, TEST_PRESET_KEYS, settings } from "./settings.js";
 
 /** Groups offered in the share dialog: the settings that make a test easier or harder (not input, sound or looks). */
 export const SHARE_GROUPS = [
@@ -12,6 +12,11 @@ const PARAM = "s";
 // Applied first: switching presentation loads its own settings (profiles.js),
 // which the rest of the link then overrides.
 const FIRST = [...PRESENTATION_KEYS, "memoryFlash"];
+// Link format. Links from before version 2 don't have the quick picks and flash duration added in it,
+// so opening one leaves yours as they are instead of resetting them to the defaults. (Flash itself
+// still turns off: those links were made without it.)
+const VERSION = 2;
+const ADDED_IN_2 = ["flashDuration", "notesPresets", "timePresets", "attackPresets", "flashDurationPresets"];
 
 const toBase64Url = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromBase64Url = (code) => new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
@@ -20,22 +25,23 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Encode the current values of the settings in the chosen groups: { g: group ids, v: values that differ
- * from the defaults } (the rest of those groups means "default", which keeps links short).
+ * from the defaults, n: format version } (the rest of those groups means "default", which keeps links short).
  */
 export function encodeSettings(groupIds, values = settings.all()) {
   const groups = SHARE_GROUPS.filter((g) => groupIds.includes(g.id));
   const changed = groups.flatMap((g) => g.keys).filter((k) => !same(values[k], DEFAULTS[k]));
-  return toBase64Url(JSON.stringify({ g: groups.map((g) => g.id), v: Object.fromEntries(changed.map((k) => [k, values[k]])) }));
+  return toBase64Url(JSON.stringify({ g: groups.map((g) => g.id), v: Object.fromEntries(changed.map((k) => [k, values[k]])), n: VERSION }));
 }
 
 /** Decode a shared code into { key: value } for every setting in its groups, or null if it's unreadable. */
 export function decodeSettings(code) {
   try {
-    const { g, v = {} } = JSON.parse(fromBase64Url(code));
+    const { g, v = {}, n = 1 } = JSON.parse(fromBase64Url(code));
     if (!Array.isArray(g) || typeof v !== "object" || !v) return null;
-    const values = migrateFlash(v);
-    const keys = SHARE_GROUPS.filter((group) => g.includes(group.id)).flatMap((group) => group.keys);
-    return Object.fromEntries(keys.map((k) => [k, Object.hasOwn(values, k) ? values[k] : DEFAULTS[k]]));
+    const keys = SHARE_GROUPS.filter((group) => g.includes(group.id))
+      .flatMap((group) => group.keys)
+      .filter((k) => n >= 2 || !ADDED_IN_2.includes(k));
+    return Object.fromEntries(keys.map((k) => [k, Object.hasOwn(v, k) ? v[k] : DEFAULTS[k]]));
   } catch {
     return null;
   }

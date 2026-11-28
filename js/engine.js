@@ -24,6 +24,7 @@ export class TestEngine {
     this.index = 0;
     this.startTime = null;
     this.endTime = null;
+    this.pausedAt = null; // see pause()
     this.presses = []; // { t, midi, correct }
     this.results = []; // { index, t, clean } (clean: no wrong note on the way)
     this.pitchStats = new Map(); // midi -> { pitch, attempts, misses }
@@ -85,6 +86,29 @@ export class TestEngine {
     this.replayUntil = Math.max(this.replayUntil, this.index);
     for (let k = to; k < this.index; k++) this.states[k] = "pending";
     this.index = to;
+  }
+
+  /** Time played so far: like now - startTime, but standing still while paused. */
+  elapsed(now) {
+    return (this.pausedAt ?? now) - this.startTime;
+  }
+
+  /**
+   * Stop the clock while notes can't be played (flash: between batches). On resume the recorded times
+   * move forward by the pause, so the pause counts toward neither the test's time nor its speed.
+   */
+  pause(now) {
+    if (this.state === "running") this.pausedAt ??= now;
+  }
+
+  resume(now) {
+    if (this.pausedAt == null) return;
+    const d = now - this.pausedAt;
+    this.pausedAt = null;
+    this.startTime += d;
+    for (const p of this.presses) p.t += d;
+    for (const r of this.results) r.t += d;
+    this.attempt?.hits.forEach((h) => (h.time += d));
   }
 
   finish(now) {

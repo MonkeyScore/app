@@ -32,9 +32,8 @@ const formatDuration = (ms) => {
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const round = (v) => Math.round(v);
 const modeLabel = (r) => `${r.mode}${r.value != null ? ` ${r.value}` : ""}`;
-const flashBatch = (r) => r.flash ? r.memoryBatch ?? r.flashBatch : null;
 const info = (r) =>
-  [r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", r.accidentals === "chromatic" && "chromatic", (r.memory || r.flash) && "memory", r.ear && "ear", r.flash && `flash ${flashBatch(r)} · ${r.flashDuration / 1000}s`]
+  [r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", r.accidentals === "chromatic" && "chromatic", r.memory && "memory", r.ear && "ear", r.flash && `flash ${r.memoryBatch} · ${r.flashDuration / 1000}s`]
     .filter(Boolean)
     .join(" · ");
 
@@ -340,7 +339,7 @@ function exportCsv() {
   const csv = [header.join(",")]
     .concat(
       rows.map((r) =>
-        [new Date(r.date).toISOString(), r.mode, r.value ?? "", r.npm, r.acc, r.consistency ?? "", r.seconds ?? "", r.notes ?? "", r.score ?? "", r.clef ?? "", r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : "", r.accidentals ?? "", !!r.chords, !!(r.memory || r.flash), !!r.ear, !!r.flash, flashBatch(r) ?? "", r.flashDuration ?? ""]
+        [new Date(r.date).toISOString(), r.mode, r.value ?? "", r.npm, r.acc, r.consistency ?? "", r.seconds ?? "", r.notes ?? "", r.score ?? "", r.clef ?? "", r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : "", r.accidentals ?? "", !!r.chords, !!r.memory, !!r.ear, !!r.flash, r.flash ? r.memoryBatch : "", r.flashDuration ?? ""]
           .map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : v))
           .join(","),
       ),

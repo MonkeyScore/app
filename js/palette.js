@@ -132,11 +132,12 @@ const stepper = () =>
 
 /**
  * Number prompt in the palette's style (used for "custom" values); counts as an open palette while shown.
- * Ask for a number in [min, max] with the given step; resolves to it, or null if cancelled.
+ * Ask for a number in [min, max], rounded to `decimals` places (whole by default); the stepper moves
+ * by `step`. Resolves to it, or null if cancelled.
  * With `presets` (the test bar's quick-pick values), they can be edited too, and the result is
  * { value, presets } (presets sorted).
  */
-export function askNumber({ title, value, min, max, step = 1, presets = null }) {
+export function askNumber({ title, value, min, max, step = 1, decimals = 0, presets = null }) {
   if (overlay) closePalette();
   return new Promise((resolve) => {
     overlay = document.createElement("div");
@@ -147,7 +148,7 @@ export function askNumber({ title, value, min, max, step = 1, presets = null }) 
           .join('<span class="palette-presets-comma">,</span>')}</div>`
       : "";
     overlay.innerHTML = `
-      <form class="palette palette-number" role="dialog" aria-label="${title}">
+      <form class="palette palette-number" role="dialog" aria-label="${title}" novalidate>
         <div class="palette-input number-field"><span class="palette-crumb">${title}:</span><input type="number" min="${min}" max="${max}" step="${step}" value="${value}" aria-label="${title}" />
           ${stepper()}</div>
         ${presetRow}
@@ -156,7 +157,7 @@ export function askNumber({ title, value, min, max, step = 1, presets = null }) 
     document.body.appendChild(overlay);
     const field = overlay.querySelector("input");
     const read = (input) => {
-      const n = input.valueAsNumber;
+      const n = Math.round(input.valueAsNumber * 10 ** decimals) / 10 ** decimals;
       return Number.isFinite(n) && n >= min && n <= max ? n : null;
     };
     const done = (result) => {

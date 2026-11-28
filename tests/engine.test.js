@@ -139,3 +139,15 @@ test("rewind: the group is played again; first results stand, the failed note co
   assert.equal(e.pitchStats.get(60).attempts, 1);
   assert.equal(e.presses.filter((p) => p.replay).length, 2);
 });
+
+test("a pause counts toward neither time nor speed", () => {
+  const e = make([{ notes: [C4] }, { notes: [E4] }, { notes: [G4] }]);
+  e.noteOn(60, "midi", 0, notHeld);
+  e.noteOn(64, "midi", 500, notHeld);
+  e.pause(500);
+  assert.equal(e.elapsed(3000), 500);
+  e.resume(3000);
+  assert.equal(e.elapsed(3000), 500);
+  e.noteOn(67, "midi", 3500, notHeld);
+  assert.deepEqual(e.results.map((r) => r.t - e.startTime), [0, 500, 1000]);
+});

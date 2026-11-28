@@ -1,7 +1,7 @@
 // Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULTS, isFlash, settings } from "../js/settings.js";
+import { DEFAULTS, PRESENTATION_KEYS, isFlash, settings } from "../js/settings.js";
 import { initProfiles, presentationOf, PROFILE_KEYS, setPresentation as presentation } from "../js/profiles.js";
 import { applyLevel } from "../js/levels.js";
 import { decodeSettings, encodeSettings, SHARE_GROUPS, applySettings } from "../js/share.js";
@@ -115,11 +115,28 @@ test("shared Flash settings enable Memory and use its batch picker", () => {
   settings.reset();
 });
 
-test("older Flash links carry their active batch and quick picks into Memory", () => {
-  const code = Buffer.from(JSON.stringify({
-    g: ["test"], v: { flash: true, flashBatch: 8, flashPresets: [3, 6, 8], memoryBatch: 16, flashDuration: 750 },
-  })).toString("base64url");
-  const data = decodeSettings(code);
-  assert.deepEqual([data.memory, data.memoryFlash, data.memoryBatch, data.flashDuration], [true, true, 8, 750]);
-  assert.deepEqual(data.memoryPresets, [3, 6, 8]);
+test("links from before quick picks leave yours as they are", () => {
+  settings.reset();
+  settings.set("notesPresets", [12, 24, 36, 48]);
+  settings.set("memoryFlash", true);
+  const code = Buffer.from(JSON.stringify({ g: ["test"], v: { memory: true, memoryBatch: 8 } })).toString("base64url");
+  applySettings(decodeSettings(code));
+  assert.deepEqual(settings.get("notesPresets"), [12, 24, 36, 48]);
+  assert.deepEqual([settings.get("memory"), settings.get("memoryBatch"), settings.get("memoryFlash")], [true, 8, false]);
+  settings.reset();
+});
+
+test("settings changed along with another one are announced too", () => {
+  settings.reset();
+  presentation("ear");
+  const seen = [];
+  const unsubscribe = settings.subscribe((key, value) => seen.push([key, value]));
+  presentation("memory");
+  assert.deepEqual(seen.filter(([k]) => PRESENTATION_KEYS.includes(k)), [["memory", true], ["ear", false]]);
+  settings.set("mode", "attack");
+  seen.length = 0;
+  settings.set("memoryFlash", true); // flash has no attack mode
+  unsubscribe();
+  assert.deepEqual(seen, [["memoryFlash", true], ["mode", "notes"]]);
+  settings.reset();
 });
