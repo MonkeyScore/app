@@ -136,7 +136,7 @@ const stepper = () =>
  * With `presets` (the test bar's quick-pick values), they can be edited too, and the result is
  * { value, presets } (presets sorted).
  */
-export function askNumber({ title, value, min, max, presets = null }) {
+export function askNumber({ title, value, min, max, step = 1, presets = null }) {
   if (overlay) closePalette();
   return new Promise((resolve) => {
     overlay = document.createElement("div");
@@ -148,7 +148,7 @@ export function askNumber({ title, value, min, max, presets = null }) {
       : "";
     overlay.innerHTML = `
       <form class="palette palette-number" role="dialog" aria-label="${title}">
-        <div class="palette-input number-field"><span class="palette-crumb">${title}:</span><input type="number" min="${min}" max="${max}" step="1" value="${value}" aria-label="${title}" />
+        <div class="palette-input number-field"><span class="palette-crumb">${title}:</span><input type="number" min="${min}" max="${max}" step="${step}" value="${value}" aria-label="${title}" />
           ${stepper()}</div>
         ${presetRow}
         <div class="palette-empty">${min}–${max} · enter to apply · esc to cancel</div>
@@ -156,7 +156,7 @@ export function askNumber({ title, value, min, max, presets = null }) {
     document.body.appendChild(overlay);
     const field = overlay.querySelector("input");
     const read = (input) => {
-      const n = Math.round(Number(input.value));
+      const n = input.valueAsNumber;
       return Number.isFinite(n) && n >= min && n <= max ? n : null;
     };
     const done = (result) => {
@@ -187,8 +187,8 @@ export function askNumber({ title, value, min, max, presets = null }) {
       const btn = e.target.closest("[data-step]");
       if (!btn) return;
       const input = btn.closest(".number-field").querySelector("input");
-      const n = Math.round(Number(input.value) || 0) + Number(btn.dataset.step);
-      input.value = Math.max(min, Math.min(max, n));
+      if (btn.dataset.step === "1") input.stepUp();
+      else input.stepDown();
       input.focus();
     });
     overlay.addEventListener("mousedown", (e) => e.target === overlay && done(null));

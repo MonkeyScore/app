@@ -324,13 +324,21 @@ function renderConfig() {
       )}`,
     });
   } else if (s.flash) {
-    const param = (key, label, title) =>
-      `<button class="text-button" data-action="${key}" aria-label="${title}"${tipAttr(title)}>${label}</button>`;
-    groups.push({
-      id: "batch-flash",
-      html: param("flashBatch", `${s.flashBatch} notes`, "flash batch size") +
-        param("flashDuration", `${s.flashDuration / 1000}s`, "flash preview duration"),
-    });
+    for (const [key, symbol, title, presets] of [
+      ["flashBatch", "note", "flash batch size", [2, 4, 8]],
+      ["flashDuration", "clock", "flash preview duration", [500, 1000, 2000, 3000]],
+    ]) {
+      const label = (v) => key === "flashDuration" ? `${v / 1000}s` : v;
+      const choices = presets.includes(s[key]) ? presets : [...presets, s[key]].sort((a, b) => a - b);
+      groups.push({
+        id: key,
+        html: `<span class="flash-pick-label" aria-hidden="true">${icon(symbol)}:</span>
+          <span class="number-pick flash-pick" role="group" aria-label="${title}">
+            ${choices.map((v) => button(key, v, label(v), null, s[key] === v)).join("")}
+            <button class="text-button" data-action="${key}">custom</button>
+          </span>`,
+      });
+    }
   }
   // Second section (wraps to its own row as a whole when the bar doesn't fit on one): mode and length.
   syncGroups(els.configPresentation, groups);
@@ -429,7 +437,7 @@ async function onConfigClick(e) {
   btn.blur();
   const pick = btn.closest(".number-pick");
   foldNumberPicks(pick);
-  if (pick && COMPACT_BAR.matches) {
+  if (pick && (COMPACT_BAR.matches || pick.classList.contains("flash-pick"))) {
     // folded: the click unfolds it; unfolded: picking the selected one again just folds it
     if (!pick.classList.contains("open")) return pick.classList.add("open");
     if (btn.classList.contains("active") && !btn.dataset.action) return pick.classList.remove("open");
@@ -442,8 +450,10 @@ async function onConfigClick(e) {
   else if (btn.dataset.action === "flashBatch" || btn.dataset.action === "flashDuration") {
     const key = btn.dataset.action;
     const batch = key === "flashBatch";
-    const n = await askNumber({ title: batch ? "notes per flash batch" : "flash preview (ms)", value: settings.get(key), ...(batch ? FLASH_BATCH : FLASH_DURATION) });
-    if (n !== null) settings.set(key, n);
+    const units = batch ? 1 : 1000;
+    const { min, max } = batch ? FLASH_BATCH : FLASH_DURATION;
+    const n = await askNumber({ title: batch ? "notes per flash batch" : "flash preview (seconds)", value: settings.get(key) / units, min: min / units, max: max / units, step: 1 / units });
+    if (n !== null) settings.set(key, Math.round(n * units));
   } else if (btn.dataset.action === "length-custom") {
     const key = MODE_VALUES[settings.get("mode")][0];
     const { title, min, max } = CUSTOM_LENGTH[key];
@@ -735,8 +745,16 @@ function flashBatch(retry = false) {
     flashFrame = requestAnimationFrame(() => {
       flashTimer = setTimeout(() => {
         test.flashPreview = false;
-        els.flashStatus.textContent = "play from memory";
-        draw();
+        const batch = test;
+        const staff = els.staff.querySelector("svg.staff");
+        staff?.classList.add("flash-answer");
+        const fades = staff?.querySelector(".item")?.getAnimations() ?? [];
+        test.flashFading = true;
+        Promise.allSettled(fades.map((animation) => animation.finished)).then(() => {
+          if (test !== batch || !root?.isConnected || showingResults()) return;
+          test.flashFading = false;
+          els.flashStatus.textContent = "play from memory";
+        });
       }, test.cfg.flashDuration);
     });
   });
@@ -1077,7 +1095,7 @@ function onInput(ev) {
   if (isPaletteOpen()) return; // notes don't count while the command line is open
   if (showingResults()) return onMenuNote(ev);
   const engine = test?.engine;
-  if (!engine || engine.state === "done" || test.flashPreview) return;
+  if (!engine || engine.state === "done" || test.flashPreview || test.flashFading) return;
   if (ev.source === "debug") test.cheated = true;
 
   const before = engine.index;

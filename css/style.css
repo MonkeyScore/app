@@ -363,12 +363,19 @@ svg.staff.no-anim .item {
 }
 
 /* memory mode */
-svg.staff .item.hidden {
+svg.staff .item.hidden,
+svg.staff.flash-answer .item {
   opacity: 0;
 }
 
-svg.staff.flash-answer .item {
-  visibility: hidden;
+.flash-pick:not(.open) .text-button:not(.active) {
+  display: none;
+}
+
+.flash-pick-label {
+  display: inline-flex;
+  align-items: center;
+  color: var(--sub-color);
 }
 
 .flash-status {
