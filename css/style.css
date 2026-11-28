@@ -1070,6 +1070,11 @@ kbd {
   color: var(--bg-color);
 }
 
+.palette-item[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .palette-check {
   width: 1em;
   display: inline-flex;

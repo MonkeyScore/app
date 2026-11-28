@@ -296,17 +296,17 @@ function renderConfig() {
     const tip = `custom ${TEST_NUMBERS[key].title} and quick picks`;
     return `<button class="text-button custom-pick${isCustom ? " active" : ""}" data-action="custom-number" data-setting="${key}" aria-label="${tip}"${tipAttr(tip)}>${icon("wrench")}${isCustom ? `<span>: ${value}</span>` : ""}</button>`;
   };
-  const labeledPick = (key, symbol, title, enabled = true) => {
+  const labeledPick = (key, symbol, title) => {
     const value = s[key];
     const { units } = TEST_NUMBERS[key];
-    const presets = enabled ? quickPicks(s, key) : [];
+    const presets = quickPicks(s, key);
     const choices = [...new Set([...presets, value])].sort((a, b) => a - b);
     return {
       id: key,
       html: `<span class="number-pick-label" aria-hidden="true">${icon(symbol)}:</span>
         <span class="number-pick foldable-pick" role="group" aria-label="${title}">
-          ${choices.map((v) => button(key, v, units ? `${v / units}s` : v, null, v === value, !enabled)).join("")}
-          ${enabled ? custom(key, false) : ""}
+          ${choices.map((v) => button(key, v, units ? `${v / units}s` : v, null, v === value)).join("")}
+          ${custom(key, false)}
         </span>`,
     };
   };
@@ -324,7 +324,7 @@ function renderConfig() {
       id: "memoryFlash",
       html: `<button class="text-button${s.memoryFlash ? " active" : ""}" role="switch" aria-label="flash" aria-checked="${s.memoryFlash}" data-key="memoryFlash" data-value="${!s.memoryFlash}"${tipAttr("flash preview")}>${icon("bolt")}<span>flash</span></button>`,
     });
-    groups.push(labeledPick("flashDuration", "clock", "flash preview duration", s.memoryFlash));
+    if (s.memoryFlash) groups.push(labeledPick("flashDuration", "clock", "flash preview duration"));
   } else if (s.ear) {
     groups.push(labeledPick("earBatch", "note", "ear group size"));
   }
@@ -332,7 +332,7 @@ function renderConfig() {
   syncGroups(els.configPresentation, groups);
   groups.length = 0;
   const modes = testModes(s);
-  groups.push({ id: "modes", html: MODES.filter(([mode]) => modes.includes(mode)).map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode)).join("") });
+  groups.push({ id: "modes", html: MODES.map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode, !modes.includes(mode))).join("") });
   const valueKey = MODE_VALUES[s.mode];
   if (valueKey === "notesCount") {
     groups.push(labeledPick(valueKey, "note", TEST_NUMBERS[valueKey].title));

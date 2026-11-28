@@ -45,10 +45,10 @@ function rootMenu() {
 
 function optionsMenu(key) {
   const current = settings.get(key);
-  const values = key === "mode" ? testModes(settings.all()) : OPTIONS[key];
+  const enabled = key === "mode" ? testModes(settings.all()) : OPTIONS[key];
   return {
     title: DEFS[key].title,
-    items: values.map((v) => ({ label: valueLabel(key, v), active: v === current, run: () => settings.set(key, v) })),
+    items: OPTIONS[key].map((v) => ({ label: valueLabel(key, v), active: v === current, disabled: !enabled.includes(v), run: () => settings.set(key, v) })),
   };
 }
 
@@ -271,7 +271,7 @@ function filter() {
     ? shown
         .map(
           (item, i) => `
-      <div class="palette-item" role="option" data-i="${i}">
+      <div class="palette-item" role="option" data-i="${i}"${item.disabled ? ' aria-disabled="true"' : ""}>
         <span class="palette-check">${item.active ? icon("check") : ""}</span>
         ${item.icon ? icon(item.icon) : ""}
         <span class="palette-label">${item.label}</span>
@@ -294,7 +294,7 @@ function select(i, scroll = true) {
 
 function choose(i) {
   const item = shown[i];
-  if (!item) return;
+  if (!item || item.disabled) return;
   if (item.sub) {
     stack.push(item.sub());
     show();
