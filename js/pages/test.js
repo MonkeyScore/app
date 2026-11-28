@@ -92,6 +92,8 @@ const MIDI_MENU = [
 let root, els, test, view, piano, resizeObserver, cleanups, ticker, earTimer;
 let resultChartObserver;
 let flashFrame, flashTimer;
+const FLASH_CARET_MS = 140; // allow the staff's 120 ms caret transition to finish
+const FLASH_FADE_MS = 400; // matches the staff's note opacity transition
 let resultsShownAt = 0;
 let menuChange = false; // a settings change made from the MIDI menu keeps the results screen up
 
@@ -739,17 +741,33 @@ function stopTimers() {
 }
 
 // Start the timer after the batch has had a frame to paint.
-function flashBatch() {
+function flashBatch(fadeIn = false) {
   clearTimeout(flashTimer);
   cancelAnimationFrame(flashFrame);
-  test.flashPause = null;
+  test.flashPause = fadeIn ? "enter" : null;
   test.flashPreview = true;
   draw();
   flashFrame = requestAnimationFrame(() => {
     flashFrame = requestAnimationFrame(() => {
-      flashTimer = setTimeout(hideFlashNotes, test.cfg.flashDuration);
+      test.flashPause = null;
+      if (fadeIn) els.staff.querySelector("svg.staff")?.classList.remove("flash-faded");
+      flashTimer = setTimeout(hideFlashNotes, test.cfg.flashDuration + (fadeIn ? FLASH_FADE_MS : 0));
     });
   });
+}
+
+function advanceFlashBatch() {
+  test.flashPause = "advance";
+  flashTimer = setTimeout(() => {
+    test.flashPause = "fade-out";
+    els.staff.querySelector("svg.staff")?.classList.add("flash-faded");
+    flashTimer = setTimeout(() => {
+      if (test.engine.state === "done") return showResults();
+      test.flashPause = "return";
+      view?.resetFlashCaret();
+      flashTimer = setTimeout(() => flashBatch(true), FLASH_CARET_MS);
+    }, FLASH_FADE_MS);
+  }, LINE_HOLD_MS);
 }
 
 function hideFlashNotes() {
@@ -1118,9 +1136,10 @@ function onInput(ev) {
       test.lastFound = now;
     }
     view?.update(before);
-    if (test.cfg.flash && engine.state !== "done" && engine.index % test.cfg.flashBatch === 0) {
-      test.flashPause = "advance";
-      flashTimer = setTimeout(flashBatch, LINE_HOLD_MS);
+    if (test.cfg.flash && (engine.state === "done" || engine.index % test.cfg.flashBatch === 0)) {
+      advanceFlashBatch();
+      renderCounter();
+      return;
     }
     updateLights();
     if (test.cfg.ear && earTempoTest && debug.on && !test.attack && engine.state !== "done" && engine.index === earBatchRange(engine.index)[0]) holdEarForTest();
@@ -1327,11 +1346,11 @@ function draw({ enter = null, fast = false } = {}) {
   // doesn't go back a line.
   const group = groupSize(cfg);
   if (group > 1 && capacity >= group) capacity -= capacity % group;
-  if (cfg.flash) staffSpace = fitStaffSpace(width, staffSpace, capacity, layout);
+  if (cfg.flash) staffSpace = fitStaffSpace(width, staffSpace, capacity + 1, layout);
   const memory = cfg.memory && !cfg.ear;
   const pageOf = (i) => Math.floor(Math.min(i, engine.items.length - 1) / capacity);
-  // The last correct note stays on screen briefly before the next Flash batch.
-  const page = pageOf(test.flashPause === "advance" ? engine.index - 1 : engine.index);
+  const leavingFlash = ["advance", "fade-out", "return"].includes(test.flashPause);
+  const page = pageOf(leavingFlash ? engine.index - 1 : engine.index);
   const pageStart = page * capacity;
 
   // Line ranges [start, end) to show.
@@ -1357,6 +1376,7 @@ function draw({ enter = null, fast = false } = {}) {
     const items = engine.items.slice(a, b);
     const handle = renderStaff(holder, { ...layout, items, indexOffset: a, barEvery: dividerEvery(s, cfg), width, staffSpace, caretStyle: s.caretStyle, smoothCaret: s.smoothCaret, fixedCaret: cfg.flash });
     handle.svg.classList.toggle("flash-answer", cfg.flash && !test.flashPreview);
+    handle.svg.classList.toggle("flash-faded", ["fade-out", "return", "enter"].includes(test.flashPause));
     items.forEach((_, k) => handle.setState(k, engine.states[a + k]));
     return { handle, holder, startIndex: a, count: b - a };
   });
@@ -1377,7 +1397,8 @@ function draw({ enter = null, fast = false } = {}) {
     const cur = locate(index);
     lines.forEach((ln) => ln.handle.setCaret(ln === cur?.line ? cur.k : -1));
   };
-  placeCaret(engine.index);
+  if (leavingFlash) lines[0].handle.setCaret(test.flashPause === "return" ? 0 : lines[0].count);
+  else placeCaret(engine.index);
 
   // Hidden notes. Ear mode: unplayed notes are hidden except each group's first (see earHides).
   // Memory mode: every batch shows until its first note is played, then the rest of it fades out
@@ -1452,9 +1473,13 @@ function draw({ enter = null, fast = false } = {}) {
       if (hurry()) return;
       const prev = locate(prevIndex);
       prev?.line.handle.setState(prev.k, engine.states[prevIndex]);
+      if (cfg.flash && !locate(engine.index)) return prev?.line.handle.setCaret(prev.k + 1);
       if (pageOf(engine.index) !== page && !cfg.flash) return changeLine(prev);
       placeCaret(engine.index);
       applyHiding();
+    },
+    resetFlashCaret() {
+      lines[0].handle.setCaret(0);
     },
     shakeItem(index) {
       if (hurry()) return void transition.shakes.push(index);

@@ -379,6 +379,7 @@ svg.staff.no-anim .item {
 
 /* memory mode */
 svg.staff .item.hidden,
+svg.staff.flash-faded .item,
 svg.staff.flash-answer .item.pending:not(.shake) {
   opacity: 0;
 }
