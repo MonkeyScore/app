@@ -1,8 +1,9 @@
 // Test page: config bar, staff lines with caret, input handling, live counter, results.
-import { OPTIONS, settings } from "../settings.js";
+import { FLASH_BATCH, FLASH_DURATION, OPTIONS, settings } from "../settings.js";
+import { presentationOf, setPresentation } from "../profiles.js";
 import { generateItems, keyName, midiOf, pitchFromDiatonic, resolveKey, staffRange } from "../music.js";
 import { keyMenuItems } from "../key-menu.js";
-import { lineCapacity, renderStaff } from "../staff.js";
+import { fitStaffSpace, lineCapacity, renderStaff } from "../staff.js";
 import { icon } from "../icons.js";
 import { input } from "../input.js";
 import { keyboardInput } from "../keyboard-input.js";
@@ -38,23 +39,17 @@ const ATTACK_BACKOFF_SLOTS = 4;
 const ATTACK_SPRING_MS = 700;
 const ATTACK_RECOVER_MS = 2500;
 const spring = (p) => 1 - Math.exp(-6 * p) * Math.cos(10 * p); // damped spring, overshoots then settles
-// How notes are presented: read them (default), memorize them, or hear them. Mutually exclusive.
+// How notes are presented. Mutually exclusive.
 const PRESENTATIONS = [
   ["default", "note"],
   ["memory", "eyeOff"],
   ["ear", "ear"],
+  ["flash", "bolt"],
 ];
 // Short labels for the test bar on phones (the selected one keeps its full name; style.css).
 const SHORT_LABEL = { default: "dflt", memory: "memo", notes: "note", attack: "attk" };
 const barLabel = (label) =>
   SHORT_LABEL[label] ? `<span class="label-full">${label}</span><span class="label-short">${SHORT_LABEL[label]}</span>` : `<span>${label}</span>`;
-const presentationOf = (s) => (s.ear ? "ear" : s.memory ? "memory" : "default");
-function setPresentation(p) {
-  // Turn the new one on first, so there's no stop at "default" on the way (each switch loads settings, see profiles.js).
-  if (p !== "default") settings.set(p, true);
-  settings.set("memory", p === "memory");
-  settings.set("ear", p === "ear");
-}
 const CUSTOM_LENGTH = { notesCount: { title: "notes per test", min: 1, max: 999 }, timeLimit: { title: "seconds per test", min: 5, max: 3600 } };
 const MODES = [
   ["notes", "note"],
@@ -65,7 +60,7 @@ const MODES = [
 const DEFAULT_OCTAVE = { treble: 4, bass: 2, grand: 3 }; // octave of the Z key per clef
 // Settings that need a new test vs. ones that only change how it looks.
 const RESTART_KEYS = new Set([
-  "mode", "notesCount", "timeLimit", "attackSpeed", "chords", "memory", "ear",
+  "mode", "notesCount", "timeLimit", "attackSpeed", "chords", "memory", "ear", "flash", "flashBatch", "flashDuration",
   "clef", "keySignature", "accidentals", "ledgerLines", "maxChordNotes", "maxLeap", "chordStyle",
   "chordWindow", "ignoreOctave", "fitRange", "memoryBatch", "earBatch", "memoryPresets", "earPresets", "chordPower", "paceCaret", "paceCaretNpm", "keyLights", "keyLightChannel",
 ]);
@@ -96,6 +91,7 @@ const MIDI_MENU = [
 
 let root, els, test, view, piano, resizeObserver, cleanups, ticker, earTimer;
 let resultChartObserver;
+let flashFrame, flashTimer;
 let resultsShownAt = 0;
 let menuChange = false; // a settings change made from the MIDI menu keeps the results screen up
 
@@ -109,6 +105,7 @@ export function mount(container) {
     <div class="test-area">
       <div class="test-top"><div class="test-counter"></div><div class="test-meta"></div></div>
       <div class="staff-wrap"></div>
+      <div class="flash-status" role="status" hidden></div>
       <div class="input-hint"></div>
     </div>
     <div class="results" hidden></div>
@@ -124,6 +121,7 @@ export function mount(container) {
     counter: root.querySelector(".test-counter"),
     meta: root.querySelector(".test-meta"),
     staff: root.querySelector(".staff-wrap"),
+    flashStatus: root.querySelector(".flash-status"),
     hint: root.querySelector(".input-hint"),
     results: root.querySelector(".results"),
     menu: root.querySelector(".midi-menu"),
@@ -325,11 +323,19 @@ function renderConfig() {
           custom("ear-custom", !s.earPresets.includes(s.earBatch), s.earBatch, "custom group size and quick picks"),
       )}`,
     });
+  } else if (s.flash) {
+    const param = (key, label, title) =>
+      `<button class="text-button" data-action="${key}" aria-label="${title}"${tipAttr(title)}>${label}</button>`;
+    groups.push({
+      id: "batch-flash",
+      html: param("flashBatch", `${s.flashBatch} notes`, "flash batch size") +
+        param("flashDuration", `${s.flashDuration / 1000}s`, "flash preview duration"),
+    });
   }
   // Second section (wraps to its own row as a whole when the bar doesn't fit on one): mode and length.
   syncGroups(els.configPresentation, groups);
   groups.length = 0;
-  groups.push({ id: "modes", html: MODES.map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode)).join("") });
+  groups.push({ id: "modes", html: MODES.filter(([mode]) => !s.flash || mode !== "attack").map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode)).join("") });
   const [valueKey, values] = MODE_VALUES[s.mode] ?? [];
   if (valueKey) {
     groups.push({
@@ -432,7 +438,13 @@ async function onConfigClick(e) {
   if (btn.dataset.key) settings.set(btn.dataset.key, JSON.parse(btn.dataset.value));
   else if (btn.dataset.action === "presentation") setPresentation(btn.dataset.value);
   else if (btn.dataset.action === "ear-custom") askBatch("earBatch", "earPresets", "notes heard in a row", 2, 8);
-  else if (btn.dataset.action === "memory-custom") askBatch("memoryBatch", "memoryPresets", "notes to memorize", 1, 32); else if (btn.dataset.action === "length-custom") {
+  else if (btn.dataset.action === "memory-custom") askBatch("memoryBatch", "memoryPresets", "notes to memorize", 1, 32);
+  else if (btn.dataset.action === "flashBatch" || btn.dataset.action === "flashDuration") {
+    const key = btn.dataset.action;
+    const batch = key === "flashBatch";
+    const n = await askNumber({ title: batch ? "notes per flash batch" : "flash preview (ms)", value: settings.get(key), ...(batch ? FLASH_BATCH : FLASH_DURATION) });
+    if (n !== null) settings.set(key, n);
+  } else if (btn.dataset.action === "length-custom") {
     const key = MODE_VALUES[settings.get("mode")][0];
     const { title, min, max } = CUSTOM_LENGTH[key];
     const n = await askNumber({ title, value: settings.get(key), min, max });
@@ -508,11 +520,11 @@ function renderHint() {
 
 let earSequence = []; // timers of a sequence being played
 
-/** A notes test in memory / ear mode is made of whole groups: the count rounds to the nearest multiple (at least one group). */
+/** Grouped notes tests round to the nearest multiple of the group size (at least one group). */
 const wholeGroups = (count, group) => (group > 1 ? Math.max(group, Math.round(count / group) * group) : count);
 
 /** Notes per group: memory batch or ear group (0 otherwise). */
-const groupSize = (cfg) => (cfg.ear ? cfg.earBatch : cfg.memory ? cfg.memoryBatch : 0);
+const groupSize = (cfg) => (cfg.flash ? cfg.flashBatch : cfg.ear ? cfg.earBatch : cfg.memory ? cfg.memoryBatch : 0);
 /** Divider lines (when on): between groups in memory and ear mode, else every 4 notes. */
 const dividerEvery = (s, cfg) => (s.barLines ? groupSize(cfg) || s.barLines : 0);
 
@@ -671,6 +683,7 @@ function playSequence(a, b) {
  * otherwise play the current note or chord.
  */
 function playCurrent() {
+  if (test?.cfg.flash) return false;
   const engine = test?.engine;
   const item = engine?.items[engine.index];
   if (!item || engine.state === "done") return false;
@@ -705,10 +718,28 @@ function scheduleEarPlay(delay, what = "batch") {
 function stopTimers() {
   clearInterval(ticker);
   clearTimeout(earTimer);
+  clearTimeout(flashTimer);
+  cancelAnimationFrame(flashFrame);
   earSequence.forEach(clearTimeout);
   if (test?.attack) cancelAnimationFrame(test.attack.raf);
   if (test) cancelAnimationFrame(test.paceRaf);
   ticker = earTimer = null;
+}
+
+// Start the timer after the batch has had a frame to paint.
+function flashBatch(retry = false) {
+  test.flashPreview = true;
+  els.flashStatus.textContent = retry ? "try again · memorize" : "memorize";
+  draw();
+  flashFrame = requestAnimationFrame(() => {
+    flashFrame = requestAnimationFrame(() => {
+      flashTimer = setTimeout(() => {
+        test.flashPreview = false;
+        els.flashStatus.textContent = "play from memory";
+        draw();
+      }, test.cfg.flashDuration);
+    });
+  });
 }
 
 // ---- key lights ----
@@ -721,7 +752,7 @@ function updateLights() {
   const engine = test?.engine;
   const mode = test?.cfg.keyLights;
   const item = engine?.items[engine.index];
-  const show = item && engine.state !== "done" && !showingResults() && (mode === "current" || (mode === "mistake" && test.lightIndex === engine.index));
+  const show = item && !test.cfg.flash && engine.state !== "done" && !showingResults() && (mode === "current" || (mode === "mistake" && test.lightIndex === engine.index));
   if (!show) return keyLights.clear();
   if (keyLights.show(item.notes.map(midiOf))) test.hinted ||= mode === "mistake";
 }
@@ -934,11 +965,13 @@ function restart() {
   els.menu.hidden = true;
   els.area.hidden = false;
   els.piano.hidden = !cfg.onScreenKeyboard;
+  els.flashStatus.hidden = !cfg.flash;
   renderMeta();
   root.classList.remove("running");
   renderCounter();
   renderHint();
-  draw();
+  if (cfg.flash) flashBatch();
+  else draw();
   updateLights();
   scheduleEarPlay(500);
 }
@@ -1044,7 +1077,7 @@ function onInput(ev) {
   if (isPaletteOpen()) return; // notes don't count while the command line is open
   if (showingResults()) return onMenuNote(ev);
   const engine = test?.engine;
-  if (!engine || engine.state === "done") return;
+  if (!engine || engine.state === "done" || test.flashPreview) return;
   if (ev.source === "debug") test.cheated = true;
 
   const before = engine.index;
@@ -1067,14 +1100,15 @@ function onInput(ev) {
       }
       test.lastFound = now;
     }
-    view?.update(before);
+    if (test.cfg.flash && engine.state !== "done" && engine.index % test.cfg.flashBatch === 0) flashBatch();
+    else view?.update(before);
     updateLights();
     if (test.cfg.ear && earTempoTest && debug.on && !test.attack && engine.state !== "done" && engine.index === earBatchRange(engine.index)[0]) holdEarForTest();
     else if (test.cfg.ear) scheduleEarPlay(test.attack ? EAR_ATTACK_NEXT_MS : earNextDelay());
   }
   renderCounter();
   // Let the last note animate first (unless a restart happens meanwhile).
-  if (engine.state === "done") setTimeout(() => test?.engine === engine && showResults(), LINE_END_MS);
+  if (engine.state === "done") setTimeout(() => root?.isConnected && test?.engine === engine && showResults(), LINE_END_MS);
 }
 
 /**
@@ -1097,7 +1131,10 @@ function onWrong(index) {
     engine.rewind(start);
     view?.rewind(from);
   };
-  if (cfg.ear) {
+  if (cfg.flash) {
+    engine.rewind(index - index % cfg.flashBatch);
+    flashBatch(true);
+  } else if (cfg.ear) {
     const wrongs = (test.wrongs.get(index) ?? 0) + 1;
     test.wrongs.set(index, wrongs);
     if (wrongs >= EAR_REVEAL_AFTER) view?.reveal(index);
@@ -1258,14 +1295,15 @@ function draw({ enter = null, fast = false } = {}) {
   }
   const s = settings.all();
   const { engine, genOpts, cfg } = test;
-  const staffSpace = staffSpaceOf(s.noteSize);
+  let staffSpace = staffSpaceOf(s.noteSize);
   const width = els.staff.clientWidth;
   const layout = { ...genOpts, noteNames: s.noteNames };
-  let capacity = lineCapacity(width / staffSpace, layout);
+  let capacity = cfg.flash ? cfg.flashBatch : lineCapacity(width / staffSpace, layout);
   // Groups (memory batch, ear group) stay on one line when they fit, so a rewind to a group's start
   // doesn't go back a line.
   const group = groupSize(cfg);
   if (group > 1 && capacity >= group) capacity -= capacity % group;
+  if (cfg.flash) staffSpace = fitStaffSpace(width, staffSpace, capacity, layout);
   const memory = cfg.memory && !cfg.ear;
   const pageOf = (i) => Math.floor(Math.min(i, engine.items.length - 1) / capacity);
   const page = pageOf(engine.index);
@@ -1273,7 +1311,7 @@ function draw({ enter = null, fast = false } = {}) {
 
   // Line ranges [start, end) to show.
   const ranges = [];
-  const rowCount = SHORT_SCREEN.matches ? 1 : s.staffLines; // a phone held sideways has room for one
+  const rowCount = cfg.flash || SHORT_SCREEN.matches ? 1 : s.staffLines;
   for (let l = 0; l < rowCount; l++) {
     const a = pageStart + l * capacity;
     if (a >= engine.items.length) break;
@@ -1292,7 +1330,8 @@ function draw({ enter = null, fast = false } = {}) {
     holder.className = "staff-row";
     els.staff.appendChild(holder);
     const items = engine.items.slice(a, b);
-    const handle = renderStaff(holder, { ...layout, items, indexOffset: a, barEvery: dividerEvery(s, cfg), width, staffSpace, caretStyle: s.caretStyle, smoothCaret: s.smoothCaret });
+    const handle = renderStaff(holder, { ...layout, items, indexOffset: a, barEvery: dividerEvery(s, cfg), width, staffSpace, caretStyle: s.caretStyle, smoothCaret: s.smoothCaret, fixedCaret: cfg.flash });
+    handle.svg.classList.toggle("flash-answer", cfg.flash && !test.flashPreview);
     items.forEach((_, k) => handle.setState(k, engine.states[a + k]));
     return { handle, holder, startIndex: a, count: b - a };
   });

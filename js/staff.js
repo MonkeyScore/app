@@ -75,6 +75,12 @@ export function lineCapacity(widthUnits, { clef, ledgerLines, fifths, chords, no
   return Math.max(1, Math.floor(free / slotWidth(chords, noteNames)) + 1);
 }
 
+/** Keep a whole batch on one staff by shrinking its staff spaces when necessary. */
+export function fitStaffSpace(width, staffSpace, count, { clef, ledgerLines, fifths, chords, noteNames }) {
+  const { itemsStart } = headerLayout(staffGeometry({ clef, ledgerLines }), fifths);
+  return Math.min(staffSpace, width / (itemsStart + count * slotWidth(chords, noteNames) + 0.5));
+}
+
 /**
  * Render a line of items into `container`.
  * opts: { clef, fifths, ledgerLines, chords, noteNames, items, width (px), staffSpace (px), caretStyle, smoothCaret,
@@ -168,7 +174,7 @@ export function renderStaff(container, opts) {
   const shape = drawCaret(caret, opts.caretStyle, slot, opts.ledgerLines, span);
   // Stretch the caret over notes beyond the staff (ledger lines), so it always covers the item.
   const fitCaret = (item) => {
-    if (!shape) return;
+    if (!shape || opts.fixedCaret) return;
     const ys = item.notes.map((p) => yOf(item.staff, diatonicOf(p)) - caretTop(item));
     if (shape.underline) {
       shape.rect.style.y = `${r(Math.max(shape.y, Math.max(...ys) + 1.1))}px`;

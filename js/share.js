@@ -1,17 +1,17 @@
 // Share settings as a link: chosen groups of settings go into the URL (?s=...), and opening such a
 // link applies them (then removes them from the address bar).
-import { DEFAULTS, settings } from "./settings.js";
+import { DEFAULTS, PRESENTATION_KEYS, settings } from "./settings.js";
 
 /** Groups offered in the share dialog: the settings that make a test easier or harder (not input, sound or looks). */
 export const SHARE_GROUPS = [
-  { id: "test", title: "test", text: "mode, length, memory / ear and their group sizes", keys: ["mode", "notesCount", "timeLimit", "attackSpeed", "memory", "ear", "memoryBatch", "earBatch", "memoryPresets", "earPresets"] },
+  { id: "test", title: "test", text: "mode, length, presentation and batch settings", keys: ["mode", "notesCount", "timeLimit", "attackSpeed", ...PRESENTATION_KEYS, "memoryBatch", "earBatch", "flashBatch", "flashDuration", "memoryPresets", "earPresets"] },
   { id: "notation", title: "notation", text: "clef, key, accidentals, leaps, ledger lines, chords", keys: ["clef", "keySignature", "accidentals", "ledgerLines", "maxLeap", "chords", "chordStyle", "maxChordNotes", "chordPower"] },
 ];
 
 const PARAM = "s";
-// Applied first: switching memory / ear loads that presentation's own settings (profiles.js),
+// Applied first: switching presentation loads its own settings (profiles.js),
 // which the rest of the link then overrides.
-const FIRST = ["memory", "ear"];
+const FIRST = PRESENTATION_KEYS;
 
 const toBase64Url = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromBase64Url = (code) => new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
@@ -51,7 +51,9 @@ export function shareUrl(groupIds) {
 
 /** Apply decoded settings (invalid values are skipped). Returns how many were applied. */
 export function applySettings(data) {
-  const keys = [...FIRST.filter((k) => k in data), ...Object.keys(data).filter((k) => !FIRST.includes(k))];
+  const presentations = FIRST.filter((k) => k in data);
+  // Enable the target before clearing the old presentation, so partial links keep the target profile.
+  const keys = [...presentations.filter((k) => data[k] === true), ...presentations.filter((k) => data[k] !== true), ...Object.keys(data).filter((k) => !FIRST.includes(k))];
   let applied = 0;
   for (const key of keys) {
     settings.set(key, data[key]);

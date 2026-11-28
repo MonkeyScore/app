@@ -1,7 +1,8 @@
 // Ranked difficulty levels: fixed notation settings everyone can compete on (locally for now).
 // A test is ranked when its settings match a level, its length is a ranked length, notes are read
-// normally (not memory or ear), and no hints were used. Anything else is "practice".
-import { settings } from "./settings.js";
+// in the default presentation, and no hints were used. Anything else is "practice".
+import { PRESENTATION_KEYS, settings } from "./settings.js";
+import { presentationOf, setPresentation } from "./profiles.js";
 
 export const LEVELS = [
   {
@@ -40,15 +41,15 @@ export function rankStatus(cfg, { hints = false } = {}) {
   if (!level) return { level: null, ranked: false, reason: "custom settings" };
   const lengthKey = { notes: "notesCount", time: "timeLimit" }[cfg.mode];
   if (!lengthKey || !RANKED_LENGTHS[cfg.mode].includes(cfg[lengthKey])) return { level, ranked: false, reason: "ranked lengths: notes 16/32, time 30/60" };
-  if (cfg.memory || cfg.ear) return { level, ranked: false, reason: "memory and ear aren't ranked" };
+  const presentation = presentationOf(cfg);
+  if (presentation !== "default") return { level, ranked: false, reason: `${presentation} isn't ranked` };
   if (hints) return { level, ranked: false, reason: "key-light hints are on" };
   return { level, ranked: true, reason: "" };
 }
 
 // Your own ("custom") settings are remembered when you switch to a level, so "custom" brings them back.
 const CUSTOM_KEY = "monkeyscore.customSettings";
-// (memory and ear first: restoring them switches presentation before the rest is restored)
-const LEVEL_KEYS = ["memory", "ear", ...new Set(LEVELS.flatMap((l) => Object.keys(l.settings)))];
+const LEVEL_KEYS = [...new Set(LEVELS.flatMap((l) => Object.keys(l.settings)))];
 
 let remembered = (() => {
   try {
@@ -59,7 +60,7 @@ let remembered = (() => {
 })();
 
 function saveCustom() {
-  remembered = Object.fromEntries(LEVEL_KEYS.map((k) => [k, settings.get(k)]));
+  remembered = Object.fromEntries([...PRESENTATION_KEYS, ...LEVEL_KEYS].map((k) => [k, settings.get(k)]));
   try {
     localStorage.setItem(CUSTOM_KEY, JSON.stringify(remembered));
   } catch {
@@ -73,13 +74,13 @@ export function applyLevel(id) {
   if (!level) return;
   if (!matchingLevel(settings.all())) saveCustom();
   // Presentation first: switching it brings back that presentation's own settings (profiles.js).
-  settings.set("memory", false);
-  settings.set("ear", false);
+  setPresentation("default");
   for (const [key, value] of Object.entries(level.settings)) settings.set(key, value);
 }
 
 /** Back to the settings you had before picking a level (if any were remembered). */
 export function restoreCustom() {
   if (!matchingLevel(settings.all()) || !remembered) return;
+  setPresentation(presentationOf(remembered));
   for (const key of LEVEL_KEYS) if (key in remembered) settings.set(key, remembered[key]);
 }

@@ -33,7 +33,7 @@ const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const round = (v) => Math.round(v);
 const modeLabel = (r) => `${r.mode}${r.value != null ? ` ${r.value}` : ""}`;
 const info = (r) =>
-  [r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", r.accidentals === "chromatic" && "chromatic", r.memory && "memory", r.ear && "ear"]
+  [r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", r.accidentals === "chromatic" && "chromatic", r.memory && "memory", r.ear && "ear", r.flash && `flash ${r.flashBatch} · ${r.flashDuration / 1000}s`]
     .filter(Boolean)
     .join(" · ");
 
@@ -335,11 +335,11 @@ function onClick(e) {
 
 function exportCsv() {
   const rows = filtered(loadResults());
-  const header = ["date", "mode", "length", "npm", "acc", "consistency", "seconds", "notes", "score", "clef", "key", "accidentals", "chords", "memory", "ear"];
+  const header = ["date", "mode", "length", "npm", "acc", "consistency", "seconds", "notes", "score", "clef", "key", "accidentals", "chords", "memory", "ear", "flash", "flash_batch", "flash_preview_ms"];
   const csv = [header.join(",")]
     .concat(
       rows.map((r) =>
-        [new Date(r.date).toISOString(), r.mode, r.value ?? "", r.npm, r.acc, r.consistency ?? "", r.seconds ?? "", r.notes ?? "", r.score ?? "", r.clef ?? "", r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : "", r.accidentals ?? "", !!r.chords, !!r.memory, !!r.ear]
+        [new Date(r.date).toISOString(), r.mode, r.value ?? "", r.npm, r.acc, r.consistency ?? "", r.seconds ?? "", r.notes ?? "", r.score ?? "", r.clef ?? "", r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : "", r.accidentals ?? "", !!r.chords, !!r.memory, !!r.ear, !!r.flash, r.flashBatch ?? "", r.flashDuration ?? ""]
           .map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : v))
           .join(","),
       ),

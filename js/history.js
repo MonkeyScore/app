@@ -28,7 +28,8 @@ export function notationKey(cfg) {
   const style = cfg.chordStyle === "random" ? `chords${cfg.maxChordNotes}` : cfg.chordStyle;
   const chords = cfg.chords ? `${style}^${cfg.chordPower ?? 1}` : "single";
   const ear = cfg.ear && `ear${cfg.earBatch ?? 1}`;
-  return [cfg.clef, cfg.accidentals, `ledger${cfg.ledgerLines}`, chords, cfg.memory && `memory${cfg.memoryBatch ?? ""}`, ear].filter(Boolean).join("|");
+  const flash = cfg.flash && `flash${cfg.flashBatch}@${cfg.flashDuration}ms`;
+  return [cfg.clef, cfg.accidentals, `ledger${cfg.ledgerLines}`, chords, cfg.memory && `memory${cfg.memoryBatch ?? ""}`, ear, flash].filter(Boolean).join("|");
 }
 
 /** A test configuration: mode, length and notation (used for pace-caret averages and the stats filter). */
@@ -83,6 +84,7 @@ export function saveResult(result, cfg, rank = null) {
     chords: cfg.chords,
     memory: cfg.memory,
     ear: cfg.ear,
+    ...(cfg.flash && { flash: true, flashBatch: cfg.flashBatch, flashDuration: cfg.flashDuration }),
     ...result,
   };
   const results = read(RESULTS_KEY, []);

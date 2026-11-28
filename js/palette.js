@@ -45,9 +45,10 @@ function rootMenu() {
 
 function optionsMenu(key) {
   const current = settings.get(key);
+  const values = key === "mode" && settings.get("flash") ? OPTIONS.mode.filter((mode) => mode !== "attack") : OPTIONS[key];
   return {
     title: DEFS[key].title,
-    items: OPTIONS[key].map((v) => ({ label: valueLabel(key, v), active: v === current, run: () => settings.set(key, v) })),
+    items: values.map((v) => ({ label: valueLabel(key, v), active: v === current, run: () => settings.set(key, v) })),
   };
 }
 

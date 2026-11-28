@@ -3,6 +3,9 @@ import { THEMES } from "./data/themes.js";
 import { isKeySpec } from "./music.js";
 
 const STORAGE_KEY = "monkeyscore.settings";
+export const PRESENTATION_KEYS = ["memory", "ear", "flash"];
+export const FLASH_BATCH = { min: 1, max: 12 };
+export const FLASH_DURATION = { min: 100, max: 10000 };
 
 // Allowed values per setting. The first-listed default lives in DEFAULTS.
 export const OPTIONS = {
@@ -14,6 +17,7 @@ export const OPTIONS = {
   chords: [false, true],
   memory: [false, true],
   ear: [false, true],
+  flash: [false, true],
   // input
   chordWindow: [50, 100, 150, 250],
   ignoreOctave: ["off", "keyboard", "all"],
@@ -69,6 +73,7 @@ export const DEFAULTS = {
   chords: false,
   memory: false,
   ear: false,
+  flash: false,
   chordWindow: 100,
   ignoreOctave: "keyboard",
   fitRange: true,
@@ -91,6 +96,8 @@ export const DEFAULTS = {
   chordPower: 1,
   memoryBatch: 4,
   earBatch: 2,
+  flashBatch: 4,
+  flashDuration: 1000,
   memoryPresets: [2, 4, 8], // quick picks in the test bar (editable in the custom prompt)
   earPresets: [2, 3, 4],
   noteNames: false,
@@ -114,6 +121,8 @@ const VALIDATORS = {
   theme: (v) => v === "custom" || Object.hasOwn(THEMES, v),
   memoryBatch: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
   earBatch: (v) => Number.isInteger(v) && v >= 2 && v <= 8, // a group: at least 2 notes
+  flashBatch: (v) => Number.isInteger(v) && v >= FLASH_BATCH.min && v <= FLASH_BATCH.max,
+  flashDuration: (v) => Number.isInteger(v) && v >= FLASH_DURATION.min && v <= FLASH_DURATION.max,
   memoryPresets: (v) => presetList(v, 1, 32),
   earPresets: (v) => presetList(v, 2, 8),
   keySignature: isKeySpec,
@@ -131,6 +140,10 @@ function load() {
     for (const key in DEFAULTS) if (key in saved && isValid(key, saved[key])) values[key] = saved[key];
   } catch {
     // unreadable or blocked storage: fall back to defaults
+  }
+  if (values.flash) {
+    values.memory = values.ear = false;
+    if (values.mode === "attack") values.mode = "notes";
   }
   return values;
 }
@@ -152,7 +165,12 @@ export const settings = {
   all: () => ({ ...values }),
   set(key, value) {
     if (!isValid(key, value) || values[key] === value) return;
+    if (key === "mode" && value === "attack" && values.flash) return;
     values = { ...values, [key]: value };
+    if (value === true && PRESENTATION_KEYS.includes(key)) {
+      for (const presentation of PRESENTATION_KEYS) values[presentation] = presentation === key;
+      if (values.flash && values.mode === "attack") values.mode = "notes";
+    }
     save(values);
     for (const fn of listeners) fn(key, value);
   },

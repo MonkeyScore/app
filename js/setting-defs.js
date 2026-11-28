@@ -13,6 +13,7 @@ export const DEFS = {
   chords: { title: "chords", icon: "chords", text: "Play chords instead of single notes.", labels: onOff },
   memory: { title: "memory", icon: "eyeOff", text: "Notes fade once you start a line.", labels: onOff },
   ear: { title: "ear", icon: "ear", text: "Hear notes instead of reading them.", labels: onOff },
+  flash: { title: "flash", icon: "bolt", text: "Study a brief preview of each batch, then play it from memory.", labels: onOff },
 
   // input
   chordWindow: { title: "chord window", icon: "timer", text: "How close together (ms) chord notes must land when they aren't held down together.", labels: { 50: "50ms", 100: "100ms", 150: "150ms", 250: "250ms" } },

@@ -2,17 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULTS, settings } from "../js/settings.js";
-import { initProfiles, PROFILE_KEYS } from "../js/profiles.js";
+import { initProfiles, PROFILE_KEYS, setPresentation as presentation } from "../js/profiles.js";
 import { applyLevel } from "../js/levels.js";
 import { decodeSettings, encodeSettings, SHARE_GROUPS, applySettings } from "../js/share.js";
 
 initProfiles();
-
-const presentation = (p) => {
-  if (p !== "default") settings.set(p, true);
-  settings.set("memory", p === "memory");
-  settings.set("ear", p === "ear");
-};
 
 test("each presentation keeps its own test settings", () => {
   settings.reset();
@@ -68,5 +62,22 @@ test("shared settings round-trip, presentation first", () => {
   applySettings(data);
   assert.deepEqual([settings.get("ear"), settings.get("earBatch"), settings.get("clef"), settings.get("keySignature")], [true, 3, "grand", "random#3"]);
   assert.equal(decodeSettings("not base64!!"), null);
+  settings.reset();
+});
+
+test("a Flash link switches presentation before applying its test settings", () => {
+  settings.reset();
+  settings.set("mode", "attack");
+  presentation("memory");
+  const data = decodeSettings(encodeSettings(["test"], { ...DEFAULTS, flash: true, flashBatch: 6, flashDuration: 350, notesCount: 32 }));
+  applySettings(data);
+  assert.deepEqual([settings.get("memory"), settings.get("ear"), settings.get("flash")], [false, false, true]);
+  assert.deepEqual([settings.get("flashBatch"), settings.get("flashDuration"), settings.get("notesCount")], [6, 350, 32]);
+  settings.set("mode", "attack");
+  assert.equal(settings.get("mode"), "notes");
+  presentation("memory");
+  assert.equal(settings.get("mode"), "attack");
+  presentation("flash");
+  assert.equal(settings.get("notesCount"), 32);
   settings.reset();
 });

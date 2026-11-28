@@ -1,7 +1,7 @@
-// Separate test settings per presentation (default / memory / ear), since each is a different kind of
+// Separate test settings per presentation, since each is a different kind of
 // difficulty: switching presentation saves the current settings to the one you leave and brings back
 // the ones you last used in the other. A presentation used for the first time starts from the current ones.
-import { settings } from "./settings.js";
+import { PRESENTATION_KEYS, settings } from "./settings.js";
 
 const STORAGE_KEY = "monkeyscore.profiles";
 
@@ -12,7 +12,13 @@ export const PROFILE_KEYS = [
   "chords", "chordStyle", "maxChordNotes", "chordPower",
 ];
 
-export const presentationOf = (s) => (s.ear ? "ear" : s.memory ? "memory" : "default");
+export const presentationOf = (s) => (s.flash ? "flash" : s.ear ? "ear" : s.memory ? "memory" : "default");
+
+export function setPresentation(presentation) {
+  if (presentation === "default") {
+    for (const key of PRESENTATION_KEYS) settings.set(key, false);
+  } else settings.set(presentation, true);
+}
 
 let profiles = {};
 let current = null;
@@ -59,7 +65,7 @@ function onChange(key, value) {
     profiles = { [current]: snapshot() };
     return save();
   }
-  if (key === "memory" || key === "ear") {
+  if (PRESENTATION_KEYS.includes(key)) {
     const next = presentationOf(settings.all());
     if (next === current) return;
     current = next;

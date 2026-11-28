@@ -367,6 +367,16 @@ svg.staff .item.hidden {
   opacity: 0;
 }
 
+svg.staff.flash-answer .item {
+  visibility: hidden;
+}
+
+.flash-status {
+  color: var(--main-color);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
 svg.staff .note-name {
   font-family: var(--font);
   font-size: 0.95px; /* SVG user units = staff spaces */
