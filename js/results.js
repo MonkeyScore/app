@@ -63,17 +63,18 @@ const testType = (cfg, fifths, minor, harmonic) => {
   const value = { notes: cfg.notesCount, time: cfg.timeLimit, attack: cfg.attackSpeed }[cfg.mode];
   const mode = value ? `${cfg.mode} ${value}` : cfg.mode;
   const extras = [cfg.chords && "chords", cfg.accidentals === "chromatic" && "chromatic", cfg.memory && `memory ${cfg.memoryBatch}`, cfg.ear && (cfg.earBatch > 1 ? `ear ${cfg.earBatch}` : "ear")].filter(Boolean);
-  return [mode, `${cfg.clef === "grand" ? "grand staff" : cfg.clef} · ${keyName(fifths, minor, harmonic)}`, extras.join(" · ")].filter(Boolean).join("<br>");
+  return [mode, `${cfg.clef === "grand" ? "grand staff" : cfg.clef} · ${keyName(fifths, minor, harmonic)}`, extras.join(" · ")].filter(Boolean);
 };
 
 const stat = (label, value, title = "") =>
   `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value">${value}</div></div>`;
 
-/** Render the results screen into `container`. */
+/** Render the results and return the observer to disconnect when leaving the screen. */
 export function renderResults(container, r, { cfg, fifths, minor = false, harmonic = false, isPb, rank = null, note = "" }) {
   const misses = r.pitches.filter((p) => p.misses).sort((a, b) => b.misses / b.attempts - a.misses / a.attempts || b.misses - a.misses);
   const crown = isPb ? ` <span class="pb">${icon("crown")}</span>` : "";
   const attack = cfg.mode === "attack";
+  const type = [rank?.ranked ? `ranked · ${rank.level.id}` : "practice", ...testType(cfg, fifths, minor, harmonic)];
   const headline = attack
     ? stat(`score${crown}`, r.score, "notes (or chords) played before running out of lives")
     : stat(`npm${crown}`, r.npm, "notes (or chords) played per minute");
@@ -97,7 +98,7 @@ export function renderResults(container, r, { cfg, fifths, minor = false, harmon
       </div>
     </div>
     <div class="more-stats">
-      ${stat("test type", `${rank?.ranked ? `ranked · ${rank.level.id}` : "practice"}<br>${testType(cfg, fifths, minor, harmonic)}`, rank && !rank.ranked ? rank.reason : "")}
+      ${stat("test type", type.map((part) => `<span>${part}</span>`).join(""), rank && !rank.ranked ? rank.reason : "")}
       ${modeStats}
       ${stat("notes", `${r.cleanItems}/${r.correctedItems}`, "first try / needed correction")}
       ${stat("consistency", `${r.consistency}%`, "how even your pace was")}
@@ -113,8 +114,11 @@ export function renderResults(container, r, { cfg, fifths, minor = false, harmon
           : "<span>no missed notes</span>"
       }</div>
     </div>`;
-  renderChart(container.querySelector(".chart"), r.series);
   renderMissMap(container.querySelector(".miss-piano"), r.pitches);
+  const chart = container.querySelector(".chart");
+  const observer = new ResizeObserver(() => renderChart(chart, r.series));
+  observer.observe(chart);
+  return observer;
 }
 
 function renderMissMap(el, pitches) {
@@ -139,9 +143,9 @@ const niceMax = (v) => {
 };
 
 function renderChart(el, series) {
-  const width = el.clientWidth || 600;
-  const height = 180;
-  const pad = { left: 36, right: 8, top: 8, bottom: 22 };
+  const width = el.clientWidth;
+  const height = el.clientHeight;
+  const pad = { left: 36, right: 18, top: 8, bottom: 22 };
   const w = width - pad.left - pad.right;
   const h = height - pad.top - pad.bottom;
   const yMax = niceMax(Math.max(...series.map((d) => d.npm)));
@@ -150,9 +154,10 @@ function renderChart(el, series) {
   const y = (v) => pad.top + h - (v / yMax) * h;
   const path = (key) => series.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(d[key]).toFixed(1)}`).join("");
 
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * yMax);
-  const xStep = Math.max(1, Math.ceil(n / 10));
-  const xTicks = series.map((d, i) => i).filter((i) => i % xStep === xStep - 1 || i === n - 1);
+  const yFractions = h < 64 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
+  const yTicks = yFractions.map((f) => f * yMax);
+  const tickCount = Math.max(1, Math.min(n, 10, Math.floor(w / 40)));
+  const xTicks = Array.from({ length: tickCount }, (_, i) => Math.round(((i + 1) * n) / tickCount) - 1);
 
   el.innerHTML = `
     <svg width="${width}" height="${height}" role="img" aria-label="notes per minute over time">

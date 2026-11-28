@@ -2,7 +2,7 @@
 import { THEMES } from "./data/themes.js";
 import { settings } from "./settings.js";
 
-const THEME_VARS_KEY = "monkeynote.themeVars";
+const THEME_VARS_KEY = "monkeyscore.themeVars";
 const VARS = {
   bg: "--bg-color",
   main: "--main-color",

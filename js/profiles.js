@@ -3,7 +3,7 @@
 // the ones you last used in the other. A presentation used for the first time starts from the current ones.
 import { settings } from "./settings.js";
 
-const STORAGE_KEY = "monkeynote.profiles";
+const STORAGE_KEY = "monkeyscore.profiles";
 
 /** Settings kept per presentation: what you play (mode, length) and how hard it reads (notation). */
 export const PROFILE_KEYS = [

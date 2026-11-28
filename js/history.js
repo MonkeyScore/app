@@ -1,8 +1,8 @@
 // Local result history, activity counters and personal bests (localStorage only; no backend).
-const RESULTS_KEY = "monkeynote.results";
-// Personal bests per ranked level (or "practice") + mode + length. (The older per-combination store, "monkeynote.pbs", is no longer used.)
-const PBS_KEY = "monkeynote.bests";
-const STATS_KEY = "monkeynote.stats";
+const RESULTS_KEY = "monkeyscore.results";
+// Personal bests per ranked level (or "practice") + mode + length.
+const PBS_KEY = "monkeyscore.bests";
+const STATS_KEY = "monkeyscore.stats";
 const MAX_RESULTS = 5000;
 
 function read(key, fallback) {

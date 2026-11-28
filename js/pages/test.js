@@ -95,6 +95,7 @@ const MIDI_MENU = [
 ];
 
 let root, els, test, view, piano, resizeObserver, cleanups, ticker, earTimer;
+let resultChartObserver;
 let resultsShownAt = 0;
 let menuChange = false; // a settings change made from the MIDI menu keeps the results screen up
 
@@ -192,6 +193,7 @@ export function unmount() {
   window.removeEventListener("monkeyscore:restart", restart);
   document.removeEventListener("mousemove", exitFocusMode);
   resizeObserver.disconnect();
+  resultChartObserver?.disconnect();
   cleanups.forEach((fn) => fn());
   piano?.destroy();
   piano = null;
@@ -891,6 +893,8 @@ function recordAbandoned() {
 }
 
 function restart() {
+  resultChartObserver?.disconnect();
+  resultChartObserver = null;
   recordAbandoned();
   stopTimers();
   exitFocusMode();
@@ -1161,7 +1165,7 @@ function showResults() {
   els.piano.hidden = true;
   els.results.hidden = false;
   const rank = rankStatus(cfg, { hints: hintsUsed() });
-  renderResults(els.results, r, { cfg, fifths, minor, harmonic, isPb, rank, note: test.cheated ? "debug run: not saved to stats" : "" });
+  resultChartObserver = renderResults(els.results, r, { cfg, fifths, minor, harmonic, isPb, rank, note: test.cheated ? "debug run: not saved to stats" : "" });
   resultsShownAt = performance.now();
   renderMidiMenu();
 }

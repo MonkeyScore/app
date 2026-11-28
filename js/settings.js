@@ -2,8 +2,7 @@
 import { THEMES } from "./data/themes.js";
 import { isKeySpec } from "./music.js";
 
-// Storage keys keep the project's original name (MonkeyNote) so existing settings and stats survive the rename.
-const STORAGE_KEY = "monkeynote.settings";
+const STORAGE_KEY = "monkeyscore.settings";
 
 // Allowed values per setting. The first-listed default lives in DEFAULTS.
 export const OPTIONS = {

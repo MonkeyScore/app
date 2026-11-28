@@ -46,7 +46,7 @@ export function rankStatus(cfg, { hints = false } = {}) {
 }
 
 // Your own ("custom") settings are remembered when you switch to a level, so "custom" brings them back.
-const CUSTOM_KEY = "monkeynote.customSettings";
+const CUSTOM_KEY = "monkeyscore.customSettings";
 // (memory and ear first: restoring them switches presentation before the rest is restored)
 const LEVEL_KEYS = ["memory", "ear", ...new Set(LEVELS.flatMap((l) => Object.keys(l.settings)))];
 

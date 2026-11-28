@@ -1599,6 +1599,10 @@ svg.staff .caret.shake > * {
   position: relative;
 }
 
+.results .chart {
+  height: 180px;
+}
+
 .chart svg {
   display: block;
   overflow: visible;
@@ -1677,6 +1681,10 @@ svg.staff .caret.shake > * {
 .more-stats .stat:first-child .stat-value {
   font-size: 1rem;
   line-height: 1.4;
+}
+
+.more-stats .stat:first-child .stat-value span {
+  display: block;
 }
 
 .miss-map {
@@ -2392,5 +2400,169 @@ svg.staff .caret.shake > * {
 
   .restart-button {
     padding: 0.25rem 1.5rem;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  #app:has(.results:not([hidden])) {
+    grid-template-rows: auto 1fr auto auto;
+    row-gap: 0.25rem;
+  }
+
+  #app:has(.results:not([hidden])) :is(.restart-button, #bottom) {
+    grid-row: 4;
+  }
+
+  .results:not([hidden]) ~ .restart-button {
+    z-index: 1;
+  }
+
+  .results:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-areas: "chart stats" "note stats" "miss miss";
+    gap: 0.2rem 1rem;
+    align-items: center;
+  }
+
+  .results-note {
+    grid-area: note;
+    margin: 0;
+    font-size: 0.75rem;
+  }
+
+  .results-main {
+    grid-area: chart;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .big-stats {
+    flex-direction: row;
+    gap: 1rem;
+  }
+
+  .big-stats .stat {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+  }
+
+  .results .stat-label,
+  .big-stats .pb {
+    font-size: 0.8rem;
+  }
+
+  .big-stats .stat-value {
+    font-size: clamp(1.3rem, 6dvh, 1.85rem);
+  }
+
+  .results .chart {
+    height: clamp(4rem, 24dvh, 7.5rem);
+  }
+
+  .more-stats {
+    grid-area: stats;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem 0.5rem;
+    margin: 0;
+  }
+
+  .more-stats .stat-value {
+    font-size: 1.05rem;
+  }
+
+  .more-stats .stat:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .more-stats .stat:first-child .stat-label {
+    display: inline;
+    margin-right: 0.4rem;
+  }
+
+  .more-stats .stat:first-child .stat-value {
+    display: inline;
+    font-size: 0.8rem;
+    line-height: 1.25;
+  }
+
+  .more-stats .stat:first-child .stat-value span {
+    display: inline;
+  }
+
+  .more-stats .stat:first-child .stat-value span + span::before {
+    content: " · ";
+  }
+
+  .miss-map {
+    grid-area: miss;
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: center;
+    gap: 0.2rem 0.75rem;
+    margin: 0;
+  }
+
+  .miss-map > .stat-label {
+    grid-column: 2;
+  }
+
+  .miss-list {
+    grid-column: 2;
+    grid-row: 2;
+    gap: 0.15rem 0.75rem;
+    font-size: 0.75rem;
+  }
+
+  .miss-piano {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    margin: 0;
+  }
+
+  .miss-piano .piano {
+    height: clamp(1.5rem, 9dvh, 2.75rem);
+  }
+
+  .midi-menu,
+  .midi-menu-keys {
+    gap: 0.15rem 0.4rem;
+  }
+
+  .midi-menu:not([hidden]) {
+    flex-flow: row wrap;
+    justify-content: center;
+  }
+
+  .midi-menu-keys {
+    display: contents;
+  }
+
+  .midi-menu-key {
+    padding: 0.1rem 0.2rem;
+    font-size: 0.75rem;
+  }
+}
+
+/* Browser controls can leave less than 20rem of usable landscape height. */
+@media (orientation: landscape) and (max-height: 20rem) {
+  #app:has(.results:not([hidden])) {
+    padding-block: 0.2rem;
+    row-gap: 0.1rem;
+  }
+
+  .results .stat-label,
+  .more-stats .stat:first-child {
+    line-height: 1.1;
+  }
+
+  .results .chart-legend {
+    margin-bottom: 0;
+  }
+
+  .midi-menu-key {
+    padding-block: 0;
   }
 }

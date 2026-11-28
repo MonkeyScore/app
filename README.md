@@ -1,6 +1,6 @@
 # MonkeyScore
 
-A sight-reading trainer for piano notation (formerly MonkeyNote), in the spirit of [MonkeyType](https://monkeytype.com).
+A sight-reading trainer for piano notation, in the spirit of [MonkeyType](https://monkeytype.com).
 
 Live: https://monkeyscore.github.io/app/
 

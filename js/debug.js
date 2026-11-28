@@ -2,7 +2,7 @@
 // Turn it on from the command palette ("toggle debug mode") or by opening the page with ?debug
 // (?debug=0 turns it off). The choice is remembered in this browser.
 
-const STORAGE_KEY = "monkeynote.debug";
+const STORAGE_KEY = "monkeyscore.debug";
 const listeners = new Set();
 
 function initial() {

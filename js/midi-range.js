@@ -3,7 +3,7 @@
 // Notes outside the range are accepted in any octave (see engine.js).
 // Stored apart from settings: it describes your hardware, so "reset settings" leaves it alone.
 
-const STORAGE_KEY = "monkeynote.midiRange";
+const STORAGE_KEY = "monkeyscore.midiRange";
 const NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 // A learned range is only trusted once it spans two octaves (the smallest common keyboard, 25 keys),
 // so the first few notes you play don't make everything else "out of range".
