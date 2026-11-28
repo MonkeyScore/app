@@ -132,7 +132,7 @@ const stepper = () =>
 
 /**
  * Number prompt in the palette's style (used for "custom" values); counts as an open palette while shown.
- * Ask for a whole number in [min, max]; resolves to it, or null if cancelled.
+ * Ask for a number in [min, max] with the given step; resolves to it, or null if cancelled.
  * With `presets` (the test bar's quick-pick values), they can be edited too, and the result is
  * { value, presets } (presets sorted).
  */
@@ -143,7 +143,7 @@ export function askNumber({ title, value, min, max, step = 1, presets = null }) 
     overlay.className = "palette-backdrop";
     const presetRow = presets
       ? `<div class="palette-presets"><span class="palette-presets-label">quick picks</span>${presets
-          .map((p, i) => `<input type="number" min="${min}" max="${max}" step="1" value="${p}" data-preset="${i}" aria-label="quick pick ${i + 1}" />`)
+          .map((p, i) => `<input type="number" min="${min}" max="${max}" step="${step}" value="${p}" data-preset="${i}" aria-label="quick pick ${i + 1}" />`)
           .join('<span class="palette-presets-comma">,</span>')}</div>`
       : "";
     overlay.innerHTML = `

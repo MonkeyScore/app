@@ -69,10 +69,17 @@ test("a Flash link switches presentation before applying its test settings", () 
   settings.reset();
   settings.set("mode", "attack");
   presentation("memory");
-  const data = decodeSettings(encodeSettings(["test"], { ...DEFAULTS, flash: true, flashBatch: 6, flashDuration: 350, notesCount: 32 }));
+  const data = decodeSettings(encodeSettings(["test"], {
+    ...DEFAULTS, flash: true, flashBatch: 6, flashDuration: 350, notesCount: 32,
+    flashDurationPresets: [350, 625, 1200, 3000], notesPresets: [12, 24, 36, 48],
+  }));
   applySettings(data);
   assert.deepEqual([settings.get("memory"), settings.get("ear"), settings.get("flash")], [false, false, true]);
   assert.deepEqual([settings.get("flashBatch"), settings.get("flashDuration"), settings.get("notesCount")], [6, 350, 32]);
+  assert.deepEqual(settings.get("flashDurationPresets"), [350, 625, 1200, 3000]);
+  assert.deepEqual(settings.get("notesPresets"), [12, 24, 36, 48]);
+  settings.set("flashDurationPresets", [50, 625, 1200, 3000]);
+  assert.deepEqual(settings.get("flashDurationPresets"), [350, 625, 1200, 3000]);
   settings.set("mode", "attack");
   assert.equal(settings.get("mode"), "notes");
   presentation("memory");

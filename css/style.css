@@ -995,7 +995,7 @@ kbd {
   pointer-events: none;
 }
 
-/* number prompt: editable quick picks (memory / ear batch sizes in the test bar) */
+/* Number prompt: editable quick picks for the test bar. */
 .palette-presets {
   display: flex;
   flex-wrap: wrap;
@@ -1011,7 +1011,7 @@ kbd {
 }
 
 .palette-presets input {
-  width: 2.5rem;
+  width: 6ch;
   padding: 0.3rem 0;
   text-align: center;
   background: var(--sub-alt-color);

@@ -4,8 +4,6 @@ import { isKeySpec } from "./music.js";
 
 const STORAGE_KEY = "monkeyscore.settings";
 export const PRESENTATION_KEYS = ["memory", "ear", "flash"];
-export const FLASH_BATCH = { min: 1, max: 12 };
-export const FLASH_DURATION = { min: 100, max: 10000 };
 
 // Allowed values per setting. The first-listed default lives in DEFAULTS.
 export const OPTIONS = {
@@ -57,6 +55,18 @@ export const OPTIONS = {
   fontFamily: ["Roboto Mono", "Lexend Deca", "Fira Code", "Source Code Pro", "Nunito"],
 };
 
+export const TEST_NUMBERS = {
+  notesCount: { title: "notes per test", min: 1, max: 999, presetsKey: "notesPresets", presets: OPTIONS.notesCount },
+  timeLimit: { title: "seconds per test", min: 5, max: 3600, presetsKey: "timePresets", presets: OPTIONS.timeLimit },
+  attackSpeed: { title: "attack starting speed (npm)", min: 1, max: 400, presetsKey: "attackPresets", presets: OPTIONS.attackSpeed },
+  memoryBatch: { title: "notes to memorize", min: 1, max: 32, presetsKey: "memoryPresets", presets: OPTIONS.memoryBatch },
+  earBatch: { title: "notes heard in a row", min: 2, max: 8, presetsKey: "earPresets", presets: OPTIONS.earBatch },
+  flashBatch: { title: "notes per flash batch", min: 1, max: 12, presetsKey: "flashPresets", presets: [2, 4, 8] },
+  flashDuration: { title: "flash preview (seconds)", min: 100, max: 10000, presetsKey: "flashDurationPresets", presets: [500, 1000, 2000, 3000], units: 1000 },
+};
+const testNumbers = Object.entries(TEST_NUMBERS);
+export const TEST_PRESET_KEYS = testNumbers.map(([, { presetsKey }]) => presetsKey);
+
 /** Colors a custom theme defines (the rest are derived). */
 export const CUSTOM_THEME_KEYS = ["bg", "main", "caret", "sub", "subAlt", "text", "error", "errorExtra"];
 /** "#abc" / "#aabbccdd" -> "#aabbcc" (color inputs and custom themes use 6-digit hex). */
@@ -98,8 +108,7 @@ export const DEFAULTS = {
   earBatch: 2,
   flashBatch: 4,
   flashDuration: 1000,
-  memoryPresets: [2, 4, 8], // quick picks in the test bar (editable in the custom prompt)
-  earPresets: [2, 3, 4],
+  ...Object.fromEntries(testNumbers.map(([, { presetsKey, presets }]) => [presetsKey, presets])),
   noteNames: false,
   noteSize: "medium",
   staffLines: 2,
@@ -116,19 +125,18 @@ export const DEFAULTS = {
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const presetList = (v, min, max) => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= min && n <= max);
+const testNumberValidators = testNumbers.flatMap(([key, { min, max, presetsKey, presets }]) => {
+  const isNumberInRange = (v) => Number.isInteger(v) && v >= min && v <= max;
+  return [
+    [key, isNumberInRange],
+    [presetsKey, (v) => Array.isArray(v) && v.length === presets.length && v.every(isNumberInRange)],
+  ];
+});
 const VALIDATORS = {
+  ...Object.fromEntries(testNumberValidators),
   theme: (v) => v === "custom" || Object.hasOwn(THEMES, v),
-  memoryBatch: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
-  earBatch: (v) => Number.isInteger(v) && v >= 2 && v <= 8, // a group: at least 2 notes
-  flashBatch: (v) => Number.isInteger(v) && v >= FLASH_BATCH.min && v <= FLASH_BATCH.max,
-  flashDuration: (v) => Number.isInteger(v) && v >= FLASH_DURATION.min && v <= FLASH_DURATION.max,
-  memoryPresets: (v) => presetList(v, 1, 32),
-  earPresets: (v) => presetList(v, 2, 8),
   keySignature: isKeySpec,
-  notesCount: (v) => Number.isInteger(v) && v >= 1 && v <= 999, // presets in OPTIONS, or custom
   paceCaretNpm: (v) => Number.isInteger(v) && v >= 1 && v <= 400,
-  timeLimit: (v) => Number.isInteger(v) && v >= 5 && v <= 3600,
   customTheme: (v) => !!v && typeof v === "object" && CUSTOM_THEME_KEYS.every((k) => HEX.test(v[k])),
 };
 const isValid = (key, value) => (VALIDATORS[key] ? VALIDATORS[key](value) : (OPTIONS[key]?.includes(value) ?? false));

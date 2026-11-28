@@ -1,5 +1,5 @@
 // Test page: config bar, staff lines with caret, input handling, live counter, results.
-import { FLASH_BATCH, FLASH_DURATION, OPTIONS, settings } from "../settings.js";
+import { OPTIONS, TEST_NUMBERS, TEST_PRESET_KEYS, settings } from "../settings.js";
 import { presentationOf, setPresentation } from "../profiles.js";
 import { generateItems, keyName, midiOf, pitchFromDiatonic, resolveKey, staffRange } from "../music.js";
 import { keyMenuItems } from "../key-menu.js";
@@ -26,11 +26,8 @@ import { debug } from "../debug.js";
 const STAFF_SPACE = { small: 10, medium: 14, large: 18, xl: 22 }; // px at the base font size (16px)
 /** Staff space in px: grows with the page's font size, which grows on big screens (style.css). */
 const staffSpaceOf = (size) => (STAFF_SPACE[size] * parseFloat(getComputedStyle(document.documentElement).fontSize)) / 16;
-const MODE_VALUES = {
-  notes: ["notesCount", [8, 16, 32, 64]],
-  time: ["timeLimit", [15, 30, 60, 120]],
-  attack: ["attackSpeed", [20, 30, 45, 60]], // starting speed, notes per minute
-};
+const MODE_VALUES = { notes: "notesCount", time: "timeLimit", attack: "attackSpeed" };
+const quickPicks = (s, key) => [...new Set(s[TEST_NUMBERS[key].presetsKey])].sort((a, b) => a - b);
 // Attack mode: speed rises by this many notes per minute, every minute; three misses end the run.
 const ATTACK_RAMP_NPM_PER_MIN = 20;
 const ATTACK_LIVES = 3;
@@ -50,7 +47,6 @@ const PRESENTATIONS = [
 const SHORT_LABEL = { default: "dflt", memory: "memo", notes: "note", attack: "attk" };
 const barLabel = (label) =>
   SHORT_LABEL[label] ? `<span class="label-full">${label}</span><span class="label-short">${SHORT_LABEL[label]}</span>` : `<span>${label}</span>`;
-const CUSTOM_LENGTH = { notesCount: { title: "notes per test", min: 1, max: 999 }, timeLimit: { title: "seconds per test", min: 5, max: 3600 } };
 const MODES = [
   ["notes", "note"],
   ["time", "clock"],
@@ -62,7 +58,7 @@ const DEFAULT_OCTAVE = { treble: 4, bass: 2, grand: 3 }; // octave of the Z key 
 const RESTART_KEYS = new Set([
   "mode", "notesCount", "timeLimit", "attackSpeed", "chords", "memory", "ear", "flash", "flashBatch", "flashDuration",
   "clef", "keySignature", "accidentals", "ledgerLines", "maxChordNotes", "maxLeap", "chordStyle",
-  "chordWindow", "ignoreOctave", "fitRange", "memoryBatch", "earBatch", "memoryPresets", "earPresets", "chordPower", "paceCaret", "paceCaretNpm", "keyLights", "keyLightChannel",
+  "chordWindow", "ignoreOctave", "fitRange", "memoryBatch", "earBatch", "chordPower", "paceCaret", "paceCaretNpm", "keyLights", "keyLightChannel",
 ]);
 const REDRAW_KEYS = new Set(["noteSize", "caretStyle", "smoothCaret", "fontFamily", "staffLines", "noteNames", "barLines"]);
 const PIANO_KEYS = new Set(["onScreenKeyboard", "keyLabels", "clef", "ledgerLines"]);
@@ -80,10 +76,10 @@ const MIDI_MENU = [
   {
     pc: 9,
     name: "A",
-    label: (s) => (MODE_VALUES[s.mode] ? `length: ${s[MODE_VALUES[s.mode][0]]}` : "length: -"),
+    label: (s) => (MODE_VALUES[s.mode] ? `length: ${s[MODE_VALUES[s.mode]]}` : "length: -"),
     run: (s) => {
-      const [key, values] = MODE_VALUES[s.mode] ?? [];
-      if (key) settings.set(key, cycle(values, s[key]));
+      const key = MODE_VALUES[s.mode];
+      if (key) settings.set(key, cycle(quickPicks(s, key), s[key]));
     },
   },
   { pc: 11, name: "B", label: (s) => `clef: ${s.clef === "grand" ? "grand staff" : s.clef}`, run: (s) => settings.set("clef", cycle(["treble", "bass", "grand"], s.clef)) },
@@ -205,7 +201,8 @@ function onSetting(key) {
     renderConfig();
     if (menuChange) renderMidiMenu();
     else scheduleRestart();
-  } else if (REDRAW_KEYS.has(key)) draw();
+  } else if (TEST_PRESET_KEYS.includes(key)) renderConfig();
+  else if (REDRAW_KEYS.has(key)) draw();
 }
 
 // Several settings often change together (e.g. memory off + ear on): restart once, after the last.
@@ -296,17 +293,21 @@ function renderConfig() {
   const button = (key, value, label, iconName, active) =>
     `<button class="text-button${active ? " active" : ""}" data-key="${key}" data-value='${JSON.stringify(value)}'>${iconName ? icon(iconName) : ""}${barLabel(label)}</button>`;
   // Custom value button: the wrench, plus the value when it's the one in use.
-  const custom = (action, isCustom, value, tip) =>
-    `<button class="text-button custom-pick${isCustom ? " active" : ""}" data-action="${action}" aria-label="${tip}"${tipAttr(tip)}>${icon("wrench")}${isCustom ? `<span>: ${value}</span>` : ""}</button>`;
-  const labeledPick = (key, symbol, title, presets, action = key, customTip = `custom ${title}`) => {
+  const custom = (key, isCustom, value) => {
+    const tip = `custom ${TEST_NUMBERS[key].title} and quick picks`;
+    return `<button class="text-button custom-pick${isCustom ? " active" : ""}" data-action="custom-number" data-setting="${key}" aria-label="${tip}"${tipAttr(tip)}>${icon("wrench")}${isCustom ? `<span>: ${value}</span>` : ""}</button>`;
+  };
+  const labeledPick = (key, symbol, title) => {
     const value = s[key];
+    const { units } = TEST_NUMBERS[key];
+    const presets = quickPicks(s, key);
     const choices = [...new Set([...presets, value])].sort((a, b) => a - b);
     return {
       id: key,
       html: `<span class="number-pick-label" aria-hidden="true">${icon(symbol)}:</span>
         <span class="number-pick foldable-pick" role="group" aria-label="${title}">
-          ${choices.map((v) => button(key, v, key === "flashDuration" ? `${v / 1000}s` : v, null, v === value)).join("")}
-          ${custom(action, false, "", customTip)}
+          ${choices.map((v) => button(key, v, units ? `${v / units}s` : v, null, v === value)).join("")}
+          ${custom(key, false)}
         </span>`,
     };
   };
@@ -319,26 +320,27 @@ function renderConfig() {
   ];
   // How many notes at a time: memorized (memory) or heard in a row (ear).
   if (s.memory) {
-    groups.push(labeledPick("memoryBatch", "note", "memory batch size", s.memoryPresets, "memory-custom", "custom batch size and quick picks"));
+    groups.push(labeledPick("memoryBatch", "note", "memory batch size"));
   } else if (s.ear) {
-    groups.push(labeledPick("earBatch", "note", "ear group size", s.earPresets, "ear-custom", "custom group size and quick picks"));
+    groups.push(labeledPick("earBatch", "note", "ear group size"));
   } else if (s.flash) {
-    groups.push(labeledPick("flashBatch", "note", "flash batch size", [2, 4, 8]));
-    groups.push(labeledPick("flashDuration", "clock", "flash preview duration", [500, 1000, 2000, 3000]));
+    groups.push(labeledPick("flashBatch", "note", "flash batch size"));
+    groups.push(labeledPick("flashDuration", "clock", "flash preview duration"));
   }
   // Second section (wraps to its own row as a whole when the bar doesn't fit on one): mode and length.
   syncGroups(els.configPresentation, groups);
   groups.length = 0;
   groups.push({ id: "modes", html: MODES.filter(([mode]) => !s.flash || mode !== "attack").map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode)).join("") });
-  const [valueKey, values] = MODE_VALUES[s.mode] ?? [];
+  const valueKey = MODE_VALUES[s.mode];
   if (valueKey === "notesCount") {
-    groups.push(labeledPick(valueKey, "note", CUSTOM_LENGTH[valueKey].title, values, "length-custom"));
+    groups.push(labeledPick(valueKey, "note", TEST_NUMBERS[valueKey].title));
   } else if (valueKey) {
+    const values = quickPicks(s, valueKey);
     groups.push({
       id: `lengths-${s.mode}`,
       html: numberPick(
         values.map((v) => button(valueKey, v, v, null, s[valueKey] === v)).join("") +
-          (CUSTOM_LENGTH[valueKey] ? custom("length-custom", !values.includes(s[valueKey]), s[valueKey], `custom ${CUSTOM_LENGTH[valueKey].title}`) : ""),
+          custom(valueKey, !values.includes(s[valueKey]), s[valueKey]),
       ),
     });
   }
@@ -415,12 +417,22 @@ function syncGroups(container, groups) {
   });
 }
 
-/** Custom batch size, with the test bar's quick picks editable in the same prompt. */
-async function askBatch(key, presetsKey, title, min, max) {
-  const r = await askNumber({ title, value: settings.get(key), min, max, presets: settings.get(presetsKey) });
+/** Edit the current value and its quick picks in the same prompt. */
+async function askTestNumber(key) {
+  const { title, min, max, units = 1, presetsKey } = TEST_NUMBERS[key];
+  const r = await askNumber({
+    title,
+    value: settings.get(key) / units,
+    min: min / units,
+    max: max / units,
+    step: 1 / units,
+    presets: settings.get(presetsKey).map((v) => v / units),
+  });
   if (!r) return;
-  settings.set(presetsKey, r.presets);
-  settings.set(key, r.value);
+  const presets = r.presets.map((v) => Math.round(v * units));
+  const saved = settings.get(presetsKey);
+  if (presets.some((v, i) => v !== saved[i])) settings.set(presetsKey, presets);
+  settings.set(key, Math.round(r.value * units));
 }
 
 async function onConfigClick(e) {
@@ -437,21 +449,7 @@ async function onConfigClick(e) {
   }
   if (btn.dataset.key) settings.set(btn.dataset.key, JSON.parse(btn.dataset.value));
   else if (btn.dataset.action === "presentation") setPresentation(btn.dataset.value);
-  else if (btn.dataset.action === "ear-custom") askBatch("earBatch", "earPresets", "notes heard in a row", 2, 8);
-  else if (btn.dataset.action === "memory-custom") askBatch("memoryBatch", "memoryPresets", "notes to memorize", 1, 32);
-  else if (btn.dataset.action === "flashBatch" || btn.dataset.action === "flashDuration") {
-    const key = btn.dataset.action;
-    const batch = key === "flashBatch";
-    const units = batch ? 1 : 1000;
-    const { min, max } = batch ? FLASH_BATCH : FLASH_DURATION;
-    const n = await askNumber({ title: batch ? "notes per flash batch" : "flash preview (seconds)", value: settings.get(key) / units, min: min / units, max: max / units, step: 1 / units });
-    if (n !== null) settings.set(key, Math.round(n * units));
-  } else if (btn.dataset.action === "length-custom") {
-    const key = MODE_VALUES[settings.get("mode")][0];
-    const { title, min, max } = CUSTOM_LENGTH[key];
-    const n = await askNumber({ title, value: settings.get(key), min, max });
-    if (n !== null) settings.set(key, n);
-  }
+  else if (btn.dataset.action === "custom-number") await askTestNumber(btn.dataset.setting);
 }
 
 // ---- on-screen piano and input hint ----
