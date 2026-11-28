@@ -197,6 +197,27 @@ a {
   align-items: center;
 }
 
+.flash-pick {
+  --pick-width: 5rem;
+  --folded-width: 0;
+  --folded-padding: 0;
+  --folded-opacity: 0;
+  --folded-visibility: hidden;
+}
+
+.number-pick .text-button {
+  max-width: var(--pick-width, none);
+  overflow: hidden;
+  transition: color 0.15s, max-width 0.22s ease, padding 0.22s ease, opacity 0.22s ease, visibility 0.22s;
+}
+
+.number-pick:not(.open) .text-button:not(.active) {
+  max-width: var(--folded-width, none);
+  padding-inline: var(--folded-padding, 0.5rem);
+  opacity: var(--folded-opacity, 1);
+  visibility: var(--folded-visibility, visible);
+}
+
 @media (max-width: 700px), (max-height: 500px) {
   .config-bar .text-button:not(.active) .label-full {
     display: none;
@@ -207,18 +228,12 @@ a {
   }
 
   /* number choices fold to the selected one; clicking it slides the rest in (test.js) */
-  .number-pick .text-button {
-    max-width: 5rem;
-    overflow: hidden;
-    transition: color 0.15s, max-width 0.22s ease, padding 0.22s ease, opacity 0.22s ease, visibility 0.22s;
-  }
-
-  .number-pick:not(.open) .text-button:not(.active) {
-    max-width: 0;
-    padding-left: 0;
-    padding-right: 0;
-    opacity: 0;
-    visibility: hidden;
+  .number-pick {
+    --pick-width: 5rem;
+    --folded-width: 0;
+    --folded-padding: 0;
+    --folded-opacity: 0;
+    --folded-visibility: hidden;
   }
 
   .number-pick:not(.open) .text-button.active span {
@@ -364,24 +379,14 @@ svg.staff.no-anim .item {
 
 /* memory mode */
 svg.staff .item.hidden,
-svg.staff.flash-answer .item {
+svg.staff.flash-answer .item.pending:not(.shake) {
   opacity: 0;
-}
-
-.flash-pick:not(.open) .text-button:not(.active) {
-  display: none;
 }
 
 .flash-pick-label {
   display: inline-flex;
   align-items: center;
   color: var(--sub-color);
-}
-
-.flash-status {
-  color: var(--main-color);
-  font-size: 0.85rem;
-  text-align: center;
 }
 
 svg.staff .note-name {

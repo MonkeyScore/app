@@ -105,7 +105,6 @@ export function mount(container) {
     <div class="test-area">
       <div class="test-top"><div class="test-counter"></div><div class="test-meta"></div></div>
       <div class="staff-wrap"></div>
-      <div class="flash-status" role="status" hidden></div>
       <div class="input-hint"></div>
     </div>
     <div class="results" hidden></div>
@@ -121,7 +120,6 @@ export function mount(container) {
     counter: root.querySelector(".test-counter"),
     meta: root.querySelector(".test-meta"),
     staff: root.querySelector(".staff-wrap"),
-    flashStatus: root.querySelector(".flash-status"),
     hint: root.querySelector(".input-hint"),
     results: root.querySelector(".results"),
     menu: root.querySelector(".midi-menu"),
@@ -298,7 +296,7 @@ function renderConfig() {
     `<button class="text-button${active ? " active" : ""}" data-key="${key}" data-value='${JSON.stringify(value)}'>${iconName ? icon(iconName) : ""}${barLabel(label)}</button>`;
   // Custom value button: the wrench, plus the value when it's the one in use.
   const custom = (action, isCustom, value, tip) =>
-    `<button class="text-button custom-pick${isCustom ? " active" : ""}" data-action="${action}"${tipAttr(tip)}>${icon("wrench")}${isCustom ? `<span>: ${value}</span>` : ""}</button>`;
+    `<button class="text-button custom-pick${isCustom ? " active" : ""}" data-action="${action}" aria-label="${tip}"${tipAttr(tip)}>${icon("wrench")}${isCustom ? `<span>: ${value}</span>` : ""}</button>`;
   const current = presentationOf(s);
   const groups = [
     {
@@ -335,7 +333,7 @@ function renderConfig() {
         html: `<span class="flash-pick-label" aria-hidden="true">${icon(symbol)}:</span>
           <span class="number-pick flash-pick" role="group" aria-label="${title}">
             ${choices.map((v) => button(key, v, label(v), null, s[key] === v)).join("")}
-            <button class="text-button" data-action="${key}">custom</button>
+            ${custom(key, false, "", `custom ${title}`)}
           </span>`,
       });
     }
@@ -411,8 +409,12 @@ function syncGroups(container, groups) {
       grow = animate;
     }
     if (el.dataset.html !== html) {
+      const previousWidth = el.querySelector(".flash-pick") ? el.offsetWidth : 0;
       el.innerHTML = html;
       el.dataset.html = html;
+      if (previousWidth && previousWidth !== el.offsetWidth) {
+        el.animate([{ width: `${previousWidth}px` }, { width: `${el.offsetWidth}px` }], { duration: GROUP_MS, easing: GROUP_EASING });
+      }
     }
     // Place after the previous group, leaving collapsing groups where they are.
     let after = prev ? prev.nextElementSibling : container.firstElementChild;
@@ -737,27 +739,24 @@ function stopTimers() {
 }
 
 // Start the timer after the batch has had a frame to paint.
-function flashBatch(retry = false) {
+function flashBatch() {
+  clearTimeout(flashTimer);
+  cancelAnimationFrame(flashFrame);
+  test.flashPause = null;
   test.flashPreview = true;
-  els.flashStatus.textContent = retry ? "try again · memorize" : "memorize";
   draw();
   flashFrame = requestAnimationFrame(() => {
     flashFrame = requestAnimationFrame(() => {
-      flashTimer = setTimeout(() => {
-        test.flashPreview = false;
-        const batch = test;
-        const staff = els.staff.querySelector("svg.staff");
-        staff?.classList.add("flash-answer");
-        const fades = staff?.querySelector(".item")?.getAnimations() ?? [];
-        test.flashFading = true;
-        Promise.allSettled(fades.map((animation) => animation.finished)).then(() => {
-          if (test !== batch || !root?.isConnected || showingResults()) return;
-          test.flashFading = false;
-          els.flashStatus.textContent = "play from memory";
-        });
-      }, test.cfg.flashDuration);
+      flashTimer = setTimeout(hideFlashNotes, test.cfg.flashDuration);
     });
   });
+}
+
+function hideFlashNotes() {
+  cancelAnimationFrame(flashFrame);
+  clearTimeout(flashTimer);
+  test.flashPreview = false;
+  els.staff.querySelector("svg.staff")?.classList.add("flash-answer");
 }
 
 // ---- key lights ----
@@ -983,7 +982,6 @@ function restart() {
   els.menu.hidden = true;
   els.area.hidden = false;
   els.piano.hidden = !cfg.onScreenKeyboard;
-  els.flashStatus.hidden = !cfg.flash;
   renderMeta();
   root.classList.remove("running");
   renderCounter();
@@ -1095,7 +1093,8 @@ function onInput(ev) {
   if (isPaletteOpen()) return; // notes don't count while the command line is open
   if (showingResults()) return onMenuNote(ev);
   const engine = test?.engine;
-  if (!engine || engine.state === "done" || test.flashPreview || test.flashFading) return;
+  if (!engine || engine.state === "done" || test.flashPause) return;
+  if (test.flashPreview) hideFlashNotes();
   if (ev.source === "debug") test.cheated = true;
 
   const before = engine.index;
@@ -1118,8 +1117,11 @@ function onInput(ev) {
       }
       test.lastFound = now;
     }
-    if (test.cfg.flash && engine.state !== "done" && engine.index % test.cfg.flashBatch === 0) flashBatch();
-    else view?.update(before);
+    view?.update(before);
+    if (test.cfg.flash && engine.state !== "done" && engine.index % test.cfg.flashBatch === 0) {
+      test.flashPause = "advance";
+      flashTimer = setTimeout(flashBatch, LINE_HOLD_MS);
+    }
     updateLights();
     if (test.cfg.ear && earTempoTest && debug.on && !test.attack && engine.state !== "done" && engine.index === earBatchRange(engine.index)[0]) holdEarForTest();
     else if (test.cfg.ear) scheduleEarPlay(test.attack ? EAR_ATTACK_NEXT_MS : earNextDelay());
@@ -1150,8 +1152,12 @@ function onWrong(index) {
     view?.rewind(from);
   };
   if (cfg.flash) {
-    engine.rewind(index - index % cfg.flashBatch);
-    flashBatch(true);
+    test.flashPause = "retry";
+    flashTimer = setTimeout(() => {
+      engine.rewind(index - index % cfg.flashBatch);
+      flashBatch();
+      renderCounter();
+    }, 450); // Let the staff's error flash and shake finish before moving the caret.
   } else if (cfg.ear) {
     const wrongs = (test.wrongs.get(index) ?? 0) + 1;
     test.wrongs.set(index, wrongs);
@@ -1324,7 +1330,8 @@ function draw({ enter = null, fast = false } = {}) {
   if (cfg.flash) staffSpace = fitStaffSpace(width, staffSpace, capacity, layout);
   const memory = cfg.memory && !cfg.ear;
   const pageOf = (i) => Math.floor(Math.min(i, engine.items.length - 1) / capacity);
-  const page = pageOf(engine.index);
+  // The last correct note stays on screen briefly before the next Flash batch.
+  const page = pageOf(test.flashPause === "advance" ? engine.index - 1 : engine.index);
   const pageStart = page * capacity;
 
   // Line ranges [start, end) to show.
@@ -1445,7 +1452,7 @@ function draw({ enter = null, fast = false } = {}) {
       if (hurry()) return;
       const prev = locate(prevIndex);
       prev?.line.handle.setState(prev.k, engine.states[prevIndex]);
-      if (pageOf(engine.index) !== page) return changeLine(prev);
+      if (pageOf(engine.index) !== page && !cfg.flash) return changeLine(prev);
       placeCaret(engine.index);
       applyHiding();
     },
