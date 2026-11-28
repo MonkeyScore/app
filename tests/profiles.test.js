@@ -1,10 +1,11 @@
 // Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULTS, settings } from "../js/settings.js";
-import { initProfiles, PROFILE_KEYS, setPresentation as presentation } from "../js/profiles.js";
+import { DEFAULTS, isFlash, settings } from "../js/settings.js";
+import { initProfiles, presentationOf, PROFILE_KEYS, setPresentation as presentation } from "../js/profiles.js";
 import { applyLevel } from "../js/levels.js";
 import { decodeSettings, encodeSettings, SHARE_GROUPS, applySettings } from "../js/share.js";
+import { notationKey } from "../js/history.js";
 
 initProfiles();
 
@@ -65,26 +66,60 @@ test("shared settings round-trip, presentation first", () => {
   settings.reset();
 });
 
-test("a Flash link switches presentation before applying its test settings", () => {
+test("Flash is off by default and uses the same batch and profile as Classic Memory", () => {
+  settings.reset();
+  presentation("memory");
+  assert.equal(isFlash(settings.all()), false);
+  settings.set("mode", "attack");
+  settings.set("clef", "bass");
+  settings.set("memoryBatch", 16);
+  settings.set("memoryPresets", [4, 12, 16]);
+  settings.set("memoryFlash", true);
+  assert.equal(isFlash(settings.all()), true);
+  assert.equal(presentationOf(settings.all()), "memory");
+  assert.equal(settings.get("mode"), "notes");
+  settings.set("mode", "attack");
+  assert.equal(settings.get("mode"), "notes");
+  settings.set("memoryBatch", 12);
+  settings.set("notesCount", 32);
+  settings.set("memoryFlash", false);
+  assert.deepEqual([settings.get("memoryBatch"), settings.get("clef"), settings.get("notesCount")], [12, "bass", 32]);
+  assert.deepEqual(settings.get("memoryPresets"), [4, 12, 16]);
+  settings.set("memoryFlash", true);
+  assert.match(notationKey(settings.all()), /\|flash12@1000ms$/);
+  presentation("ear");
+  assert.equal(isFlash(settings.all()), false);
+  presentation("memory");
+  assert.equal(isFlash(settings.all()), true);
+  assert.equal(settings.get("memoryBatch"), 12);
+  settings.reset();
+});
+
+test("shared Flash settings enable Memory and use its batch picker", () => {
   settings.reset();
   settings.set("mode", "attack");
-  presentation("memory");
   const data = decodeSettings(encodeSettings(["test"], {
-    ...DEFAULTS, flash: true, flashBatch: 6, flashDuration: 350, notesCount: 32,
+    ...DEFAULTS, memory: true, memoryFlash: true, memoryBatch: 6, flashDuration: 350, notesCount: 32,
     flashDurationPresets: [350, 625, 1200, 3000], notesPresets: [12, 24, 36, 48],
   }));
   applySettings(data);
-  assert.deepEqual([settings.get("memory"), settings.get("ear"), settings.get("flash")], [false, false, true]);
-  assert.deepEqual([settings.get("flashBatch"), settings.get("flashDuration"), settings.get("notesCount")], [6, 350, 32]);
+  assert.deepEqual([settings.get("memory"), settings.get("ear"), isFlash(settings.all())], [true, false, true]);
+  assert.deepEqual([settings.get("memoryBatch"), settings.get("flashDuration"), settings.get("notesCount")], [6, 350, 32]);
   assert.deepEqual(settings.get("flashDurationPresets"), [350, 625, 1200, 3000]);
   assert.deepEqual(settings.get("notesPresets"), [12, 24, 36, 48]);
   settings.set("flashDurationPresets", [50, 625, 1200, 3000]);
   assert.deepEqual(settings.get("flashDurationPresets"), [350, 625, 1200, 3000]);
-  settings.set("mode", "attack");
-  assert.equal(settings.get("mode"), "notes");
-  presentation("memory");
+  applySettings(decodeSettings(encodeSettings(["test"], { ...DEFAULTS, memory: true, mode: "attack" })));
+  assert.equal(isFlash(settings.all()), false);
   assert.equal(settings.get("mode"), "attack");
-  presentation("flash");
-  assert.equal(settings.get("notesCount"), 32);
   settings.reset();
+});
+
+test("older Flash links carry their active batch and quick picks into Memory", () => {
+  const code = Buffer.from(JSON.stringify({
+    g: ["test"], v: { flash: true, flashBatch: 8, flashPresets: [3, 6, 8], memoryBatch: 16, flashDuration: 750 },
+  })).toString("base64url");
+  const data = decodeSettings(code);
+  assert.deepEqual([data.memory, data.memoryFlash, data.memoryBatch, data.flashDuration], [true, true, 8, 750]);
+  assert.deepEqual(data.memoryPresets, [3, 6, 8]);
 });

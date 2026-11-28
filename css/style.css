@@ -242,7 +242,7 @@ a {
     --folded-visibility: hidden;
   }
 
-  .number-pick:not(.open) .text-button.active span {
+  .number-pick:not(.open) .text-button.active:enabled span {
     text-decoration: underline dashed 1px; /* (it opens the choices) */
     text-underline-offset: 0.3em;
   }
@@ -2366,6 +2366,16 @@ svg.staff .caret.shake > * {
     display: none;
   }
 
+  .config-bar.tight .text-button[data-key="memoryFlash"] > .icon:first-child:not(:only-child),
+  .config-bar.tight .text-button[data-key="mode"]:not(.active) > .icon:first-child:not(:only-child) {
+    display: inline-block;
+  }
+
+  .config-bar.tight [data-key="memoryFlash"] > span,
+  .config-bar.tight [data-key="mode"]:not(.active) > span {
+    display: none;
+  }
+
   /* always one row beside the header */
   .config-bar,
   .config-section {
@@ -2375,6 +2385,14 @@ svg.staff .caret.shake > * {
   .config-bar {
     padding: 0 0.4rem;
     font-size: 0.66rem;
+    justify-content: safe center;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .config-section {
+    flex-shrink: 0;
+    max-width: none;
   }
 
   .config-bar .text-button {
@@ -2386,6 +2404,10 @@ svg.staff .caret.shake > * {
     display: block;
     height: 1.2rem;
     margin: 0 0.2rem;
+  }
+
+  .config-bar.tight .divider {
+    margin-inline: 0.14rem;
   }
 
   .test-page {

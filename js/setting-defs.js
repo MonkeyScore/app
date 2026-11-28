@@ -11,9 +11,9 @@ export const DEFS = {
   timeLimit: { title: "time limit", icon: "clock", text: "Seconds per test in time mode.", labels: { 15: "15s", 30: "30s", 60: "60s", 120: "120s" } },
   attackSpeed: { title: "attack speed", icon: "bolt", text: "Starting speed in attack mode (notes per minute).", labels: { 20: "20 npm", 30: "30 npm", 45: "45 npm", 60: "60 npm" } },
   chords: { title: "chords", icon: "chords", text: "Play chords instead of single notes.", labels: onOff },
-  memory: { title: "memory", icon: "eyeOff", text: "Notes fade once you start a line.", labels: onOff },
+  memory: { title: "memory", icon: "eyeOff", text: "Play batches of notes from memory.", labels: onOff },
   ear: { title: "ear", icon: "ear", text: "Hear notes instead of reading them.", labels: onOff },
-  flash: { title: "flash", icon: "bolt", text: "Study a brief preview of each batch, then play it from memory.", labels: onOff },
+  memoryFlash: { title: "memory flash", icon: "bolt", text: "Study a brief preview of each batch, then play it from memory.", labels: onOff },
 
   // input
   chordWindow: { title: "chord window", icon: "timer", text: "How close together (ms) chord notes must land when they aren't held down together.", labels: { 50: "50ms", 100: "100ms", 150: "150ms", 250: "250ms" } },

@@ -1,17 +1,17 @@
 // Share settings as a link: chosen groups of settings go into the URL (?s=...), and opening such a
 // link applies them (then removes them from the address bar).
-import { DEFAULTS, PRESENTATION_KEYS, TEST_NUMBERS, TEST_PRESET_KEYS, settings } from "./settings.js";
+import { DEFAULTS, PRESENTATION_KEYS, TEST_NUMBERS, TEST_PRESET_KEYS, migrateFlash, settings } from "./settings.js";
 
 /** Groups offered in the share dialog: the settings that make a test easier or harder (not input, sound or looks). */
 export const SHARE_GROUPS = [
-  { id: "test", title: "test", text: "mode, length, presentation, batches and quick picks", keys: ["mode", ...PRESENTATION_KEYS, ...Object.keys(TEST_NUMBERS), ...TEST_PRESET_KEYS] },
+  { id: "test", title: "test", text: "mode, length, presentation, batches and quick picks", keys: ["mode", ...PRESENTATION_KEYS, "memoryFlash", ...Object.keys(TEST_NUMBERS), ...TEST_PRESET_KEYS] },
   { id: "notation", title: "notation", text: "clef, key, accidentals, leaps, ledger lines, chords", keys: ["clef", "keySignature", "accidentals", "ledgerLines", "maxLeap", "chords", "chordStyle", "maxChordNotes", "chordPower"] },
 ];
 
 const PARAM = "s";
 // Applied first: switching presentation loads its own settings (profiles.js),
 // which the rest of the link then overrides.
-const FIRST = PRESENTATION_KEYS;
+const FIRST = [...PRESENTATION_KEYS, "memoryFlash"];
 
 const toBase64Url = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromBase64Url = (code) => new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
@@ -32,9 +32,10 @@ export function encodeSettings(groupIds, values = settings.all()) {
 export function decodeSettings(code) {
   try {
     const { g, v = {} } = JSON.parse(fromBase64Url(code));
-    if (!Array.isArray(g) || typeof v !== "object") return null;
+    if (!Array.isArray(g) || typeof v !== "object" || !v) return null;
+    const values = migrateFlash(v);
     const keys = SHARE_GROUPS.filter((group) => g.includes(group.id)).flatMap((group) => group.keys);
-    return Object.fromEntries(keys.map((k) => [k, Object.hasOwn(v, k) ? v[k] : DEFAULTS[k]]));
+    return Object.fromEntries(keys.map((k) => [k, Object.hasOwn(values, k) ? values[k] : DEFAULTS[k]]));
   } catch {
     return null;
   }
@@ -51,9 +52,11 @@ export function shareUrl(groupIds) {
 
 /** Apply decoded settings (invalid values are skipped). Returns how many were applied. */
 export function applySettings(data) {
-  const presentations = FIRST.filter((k) => k in data);
+  const presentations = PRESENTATION_KEYS.filter((k) => k in data);
   // Enable the target before clearing the old presentation, so partial links keep the target profile.
-  const keys = [...presentations.filter((k) => data[k] === true), ...presentations.filter((k) => data[k] !== true), ...Object.keys(data).filter((k) => !FIRST.includes(k))];
+  const keys = [...presentations.filter((k) => data[k] === true), ...presentations.filter((k) => data[k] !== true)];
+  if ("memoryFlash" in data) keys.push("memoryFlash");
+  keys.push(...Object.keys(data).filter((k) => !FIRST.includes(k)));
   let applied = 0;
   for (const key of keys) {
     settings.set(key, data[key]);

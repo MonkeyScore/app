@@ -1,6 +1,6 @@
 // Command palette (Esc or Ctrl/Cmd+Shift+P): search every setting and action, MonkeyType-style.
 // Settings open a submenu of their values; themes preview as you move through them.
-import { OPTIONS, pickColors, settings } from "./settings.js";
+import { OPTIONS, pickColors, settings, testModes } from "./settings.js";
 import { DEFS, valueLabel } from "./setting-defs.js";
 import { applyTheme, themeColors, themeLabel, themeNames } from "./theme.js";
 import { icon } from "./icons.js";
@@ -21,7 +21,7 @@ export const isPaletteOpen = () => !!overlay;
 
 function rootMenu() {
   const settingItems = Object.keys(DEFS)
-    .filter((key) => OPTIONS[key])
+    .filter((key) => OPTIONS[key] && (key !== "memoryFlash" || settings.get("memory")))
     .map((key) => ({
       label: `${DEFS[key].title}...`,
       icon: DEFS[key].icon,
@@ -45,7 +45,7 @@ function rootMenu() {
 
 function optionsMenu(key) {
   const current = settings.get(key);
-  const values = key === "mode" && settings.get("flash") ? OPTIONS.mode.filter((mode) => mode !== "attack") : OPTIONS[key];
+  const values = key === "mode" ? testModes(settings.all()) : OPTIONS[key];
   return {
     title: DEFS[key].title,
     items: values.map((v) => ({ label: valueLabel(key, v), active: v === current, run: () => settings.set(key, v) })),

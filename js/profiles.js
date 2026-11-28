@@ -12,7 +12,7 @@ export const PROFILE_KEYS = [
   "chords", "chordStyle", "maxChordNotes", "chordPower",
 ];
 
-export const presentationOf = (s) => (s.flash ? "flash" : s.ear ? "ear" : s.memory ? "memory" : "default");
+export const presentationOf = (s) => (s.ear ? "ear" : s.memory ? "memory" : "default");
 
 export function setPresentation(presentation) {
   if (presentation === "default") {
@@ -36,7 +36,10 @@ function save() {
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    return saved && typeof saved === "object" ? saved : {};
+    if (!saved || typeof saved !== "object") return {};
+    const { flash, ...stored } = saved;
+    if (flash && !stored.memory) stored.memory = flash;
+    return stored;
   } catch {
     return {};
   }
@@ -58,7 +61,7 @@ export function initProfiles() {
   settings.subscribe(onChange);
 }
 
-function onChange(key, value) {
+function onChange(key) {
   if (settings.isResetting()) {
     // "reset settings": every presentation starts over from the defaults
     current = presentationOf(settings.all());
@@ -74,8 +77,8 @@ function onChange(key, value) {
     profiles[next] = snapshot();
     return save();
   }
-  if (PROFILE_KEYS.includes(key)) {
-    profiles[current] = { ...profiles[current], [key]: value };
+  if (PROFILE_KEYS.includes(key) || key === "memoryFlash") {
+    profiles[current] = snapshot();
     save();
   }
 }

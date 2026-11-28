@@ -1,5 +1,5 @@
 // Test page: config bar, staff lines with caret, input handling, live counter, results.
-import { OPTIONS, TEST_NUMBERS, TEST_PRESET_KEYS, settings } from "../settings.js";
+import { OPTIONS, TEST_NUMBERS, TEST_PRESET_KEYS, isFlash, settings, testModes } from "../settings.js";
 import { presentationOf, setPresentation } from "../profiles.js";
 import { generateItems, keyName, midiOf, pitchFromDiatonic, resolveKey, staffRange } from "../music.js";
 import { keyMenuItems } from "../key-menu.js";
@@ -41,7 +41,6 @@ const PRESENTATIONS = [
   ["default", "note"],
   ["memory", "eyeOff"],
   ["ear", "ear"],
-  ["flash", "bolt"],
 ];
 // Short labels for the test bar on phones (the selected one keeps its full name; style.css).
 const SHORT_LABEL = { default: "dflt", memory: "memo", notes: "note", attack: "attk" };
@@ -56,7 +55,7 @@ const MODES = [
 const DEFAULT_OCTAVE = { treble: 4, bass: 2, grand: 3 }; // octave of the Z key per clef
 // Settings that need a new test vs. ones that only change how it looks.
 const RESTART_KEYS = new Set([
-  "mode", "notesCount", "timeLimit", "attackSpeed", "chords", "memory", "ear", "flash", "flashBatch", "flashDuration",
+  "mode", "notesCount", "timeLimit", "attackSpeed", "chords", "memory", "ear", "memoryFlash", "flashDuration",
   "clef", "keySignature", "accidentals", "ledgerLines", "maxChordNotes", "maxLeap", "chordStyle",
   "chordWindow", "ignoreOctave", "fitRange", "memoryBatch", "earBatch", "chordPower", "paceCaret", "paceCaretNpm", "keyLights", "keyLightChannel",
 ]);
@@ -72,7 +71,7 @@ const MIDI_MENU = [
   { pc: 2, name: "D", label: (s) => `chords ${onOff(s.chords)}`, run: (s) => settings.set("chords", !s.chords) },
   { pc: 4, name: "E", label: (s) => `memory ${onOff(s.memory)}`, run: (s) => setPresentation(s.memory ? "default" : "memory") },
   { pc: 5, name: "F", label: (s) => `ear ${onOff(s.ear)}`, run: (s) => setPresentation(s.ear ? "default" : "ear") },
-  { pc: 7, name: "G", label: (s) => `mode: ${s.mode}`, run: (s) => settings.set("mode", cycle(["notes", "time", "attack", "zen"], s.mode)) },
+  { pc: 7, name: "G", label: (s) => `mode: ${s.mode}`, run: (s) => settings.set("mode", cycle(testModes(s), s.mode)) },
   {
     pc: 9,
     name: "A",
@@ -290,24 +289,24 @@ function foldNumberPicks(except = null) {
 
 function renderConfig() {
   const s = settings.all();
-  const button = (key, value, label, iconName, active) =>
-    `<button class="text-button${active ? " active" : ""}" data-key="${key}" data-value='${JSON.stringify(value)}'>${iconName ? icon(iconName) : ""}${barLabel(label)}</button>`;
+  const button = (key, value, label, iconName, active, disabled = false) =>
+    `<button class="text-button${active ? " active" : ""}" data-key="${key}" data-value='${JSON.stringify(value)}'${disabled ? " disabled" : ""}${iconName ? ` aria-label="${label}"${tipAttr(label)}` : ""}>${iconName ? icon(iconName) : ""}${barLabel(label)}</button>`;
   // Custom value button: the wrench, plus the value when it's the one in use.
   const custom = (key, isCustom, value) => {
     const tip = `custom ${TEST_NUMBERS[key].title} and quick picks`;
     return `<button class="text-button custom-pick${isCustom ? " active" : ""}" data-action="custom-number" data-setting="${key}" aria-label="${tip}"${tipAttr(tip)}>${icon("wrench")}${isCustom ? `<span>: ${value}</span>` : ""}</button>`;
   };
-  const labeledPick = (key, symbol, title) => {
+  const labeledPick = (key, symbol, title, enabled = true) => {
     const value = s[key];
     const { units } = TEST_NUMBERS[key];
-    const presets = quickPicks(s, key);
+    const presets = enabled ? quickPicks(s, key) : [];
     const choices = [...new Set([...presets, value])].sort((a, b) => a - b);
     return {
       id: key,
       html: `<span class="number-pick-label" aria-hidden="true">${icon(symbol)}:</span>
         <span class="number-pick foldable-pick" role="group" aria-label="${title}">
-          ${choices.map((v) => button(key, v, units ? `${v / units}s` : v, null, v === value)).join("")}
-          ${custom(key, false)}
+          ${choices.map((v) => button(key, v, units ? `${v / units}s` : v, null, v === value, !enabled)).join("")}
+          ${enabled ? custom(key, false) : ""}
         </span>`,
     };
   };
@@ -321,16 +320,19 @@ function renderConfig() {
   // How many notes at a time: memorized (memory) or heard in a row (ear).
   if (s.memory) {
     groups.push(labeledPick("memoryBatch", "note", "memory batch size"));
+    groups.push({
+      id: "memoryFlash",
+      html: `<button class="text-button${s.memoryFlash ? " active" : ""}" role="switch" aria-label="flash" aria-checked="${s.memoryFlash}" data-key="memoryFlash" data-value="${!s.memoryFlash}"${tipAttr("flash preview")}>${icon("bolt")}<span>flash</span></button>`,
+    });
+    groups.push(labeledPick("flashDuration", "clock", "flash preview duration", s.memoryFlash));
   } else if (s.ear) {
     groups.push(labeledPick("earBatch", "note", "ear group size"));
-  } else if (s.flash) {
-    groups.push(labeledPick("flashBatch", "note", "flash batch size"));
-    groups.push(labeledPick("flashDuration", "clock", "flash preview duration"));
   }
   // Second section (wraps to its own row as a whole when the bar doesn't fit on one): mode and length.
   syncGroups(els.configPresentation, groups);
   groups.length = 0;
-  groups.push({ id: "modes", html: MODES.filter(([mode]) => !s.flash || mode !== "attack").map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode)).join("") });
+  const modes = testModes(s);
+  groups.push({ id: "modes", html: MODES.filter(([mode]) => modes.includes(mode)).map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode)).join("") });
   const valueKey = MODE_VALUES[s.mode];
   if (valueKey === "notesCount") {
     groups.push(labeledPick(valueKey, "note", TEST_NUMBERS[valueKey].title));
@@ -437,7 +439,7 @@ async function askTestNumber(key) {
 
 async function onConfigClick(e) {
   const btn = e.target.closest("button");
-  if (!btn) return;
+  if (!btn || btn.disabled || btn.closest("[data-leaving]")) return;
   btn.blur();
   const pick = btn.closest(".number-pick");
   foldNumberPicks(pick);
@@ -524,7 +526,7 @@ let earSequence = []; // timers of a sequence being played
 const wholeGroups = (count, group) => (group > 1 ? Math.max(group, Math.round(count / group) * group) : count);
 
 /** Notes per group: memory batch or ear group (0 otherwise). */
-const groupSize = (cfg) => (cfg.flash ? cfg.flashBatch : cfg.ear ? cfg.earBatch : cfg.memory ? cfg.memoryBatch : 0);
+const groupSize = (cfg) => (cfg.ear ? cfg.earBatch : cfg.memory ? cfg.memoryBatch : 0);
 /** Divider lines (when on): between groups in memory and ear mode, else every 4 notes. */
 const dividerEvery = (s, cfg) => (s.barLines ? groupSize(cfg) || s.barLines : 0);
 
@@ -955,6 +957,7 @@ function restart() {
     settings.set("theme", names[Math.floor(Math.random() * names.length)]);
   }
   const cfg = settings.all();
+  cfg.flash = isFlash(cfg);
   const { fifths, minor, harmonic } = resolveKey(cfg.keySignature);
   const genOpts = {
     clef: cfg.clef,
@@ -1122,7 +1125,7 @@ function onInput(ev) {
       test.lastFound = now;
     }
     view?.update(before);
-    if (test.cfg.flash && (engine.state === "done" || engine.index % test.cfg.flashBatch === 0)) {
+    if (test.cfg.flash && (engine.state === "done" || engine.index % test.cfg.memoryBatch === 0)) {
       advanceFlashBatch();
       renderCounter();
       return;
@@ -1159,7 +1162,7 @@ function onWrong(index) {
   if (cfg.flash) {
     test.flashPause = "retry";
     flashTimer = setTimeout(() => {
-      engine.rewind(index - index % cfg.flashBatch);
+      engine.rewind(index - index % cfg.memoryBatch);
       flashBatch();
       renderCounter();
     }, 450); // Let the staff's error flash and shake finish before moving the caret.
@@ -1327,13 +1330,13 @@ function draw({ enter = null, fast = false } = {}) {
   let staffSpace = staffSpaceOf(s.noteSize);
   const width = els.staff.clientWidth;
   const layout = { ...genOpts, noteNames: s.noteNames };
-  let capacity = cfg.flash ? cfg.flashBatch : lineCapacity(width / staffSpace, layout);
+  let capacity = cfg.flash ? cfg.memoryBatch : lineCapacity(width / staffSpace, layout);
   // Groups (memory batch, ear group) stay on one line when they fit, so a rewind to a group's start
   // doesn't go back a line.
   const group = groupSize(cfg);
   if (group > 1 && capacity >= group) capacity -= capacity % group;
   if (cfg.flash) staffSpace = fitStaffSpace(width, staffSpace, capacity + 1, layout);
-  const memory = cfg.memory && !cfg.ear;
+  const memory = cfg.memory && !cfg.flash;
   const pageOf = (i) => Math.floor(Math.min(i, engine.items.length - 1) / capacity);
   const leavingFlash = ["advance", "fade-out", "return"].includes(test.flashPause);
   const page = pageOf(leavingFlash ? engine.index - 1 : engine.index);

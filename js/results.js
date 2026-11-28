@@ -63,7 +63,7 @@ const testType = (cfg, fifths, minor, harmonic) => {
   const value = { notes: cfg.notesCount, time: cfg.timeLimit, attack: cfg.attackSpeed }[cfg.mode];
   const mode = value ? `${cfg.mode} ${value}` : cfg.mode;
   const extras = [cfg.chords && "chords", cfg.accidentals === "chromatic" && "chromatic", cfg.memory && `memory ${cfg.memoryBatch}`, cfg.ear && (cfg.earBatch > 1 ? `ear ${cfg.earBatch}` : "ear")].filter(Boolean);
-  if (cfg.flash) extras.push(`flash ${cfg.flashBatch} · ${cfg.flashDuration / 1000}s preview`);
+  if (cfg.flash) extras.push(`flash · ${cfg.flashDuration / 1000}s preview`);
   return [mode, `${cfg.clef === "grand" ? "grand staff" : cfg.clef} · ${keyName(fifths, minor, harmonic)}`, extras.join(" · ")].filter(Boolean);
 };
 

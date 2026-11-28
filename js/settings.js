@@ -3,7 +3,8 @@ import { THEMES } from "./data/themes.js";
 import { isKeySpec } from "./music.js";
 
 const STORAGE_KEY = "monkeyscore.settings";
-export const PRESENTATION_KEYS = ["memory", "ear", "flash"];
+export const PRESENTATION_KEYS = ["memory", "ear"];
+export const isFlash = (values) => values.memory && values.memoryFlash;
 
 // Allowed values per setting. The first-listed default lives in DEFAULTS.
 export const OPTIONS = {
@@ -15,7 +16,7 @@ export const OPTIONS = {
   chords: [false, true],
   memory: [false, true],
   ear: [false, true],
-  flash: [false, true],
+  memoryFlash: [false, true],
   // input
   chordWindow: [50, 100, 150, 250],
   ignoreOctave: ["off", "keyboard", "all"],
@@ -61,7 +62,6 @@ export const TEST_NUMBERS = {
   attackSpeed: { title: "attack starting speed (npm)", min: 1, max: 400, presetsKey: "attackPresets", presets: OPTIONS.attackSpeed },
   memoryBatch: { title: "notes to memorize", min: 1, max: 32, presetsKey: "memoryPresets", presets: OPTIONS.memoryBatch },
   earBatch: { title: "notes heard in a row", min: 2, max: 8, presetsKey: "earPresets", presets: OPTIONS.earBatch },
-  flashBatch: { title: "notes per flash batch", min: 1, max: 12, presetsKey: "flashPresets", presets: [2, 4, 8] },
   flashDuration: { title: "flash preview (seconds)", min: 100, max: 10000, presetsKey: "flashDurationPresets", presets: [500, 1000, 2000, 3000], units: 1000 },
 };
 const testNumbers = Object.entries(TEST_NUMBERS);
@@ -83,7 +83,7 @@ export const DEFAULTS = {
   chords: false,
   memory: false,
   ear: false,
-  flash: false,
+  memoryFlash: false,
   chordWindow: 100,
   ignoreOctave: "keyboard",
   fitRange: true,
@@ -106,7 +106,6 @@ export const DEFAULTS = {
   chordPower: 1,
   memoryBatch: 4,
   earBatch: 2,
-  flashBatch: 4,
   flashDuration: 1000,
   ...Object.fromEntries(testNumbers.map(([, { presetsKey, presets }]) => [presetsKey, presets])),
   noteNames: false,
@@ -141,18 +140,30 @@ const VALIDATORS = {
 };
 const isValid = (key, value) => (VALIDATORS[key] ? VALIDATORS[key](value) : (OPTIONS[key]?.includes(value) ?? false));
 
+export const testModes = (values) => isFlash(values) ? OPTIONS.mode.filter((mode) => mode !== "attack") : OPTIONS.mode;
+
+/** Older settings and share links used Flash as a separate presentation. */
+export function migrateFlash(values) {
+  if (values.flash !== true) return values;
+  return {
+    ...values,
+    memory: true,
+    ear: false,
+    memoryFlash: true,
+    memoryBatch: values.flashBatch ?? DEFAULTS.memoryBatch,
+    memoryPresets: values.flashPresets ?? DEFAULTS.memoryPresets,
+  };
+}
+
 function load() {
   const values = { ...DEFAULTS };
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    const saved = migrateFlash(JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"));
     for (const key in DEFAULTS) if (key in saved && isValid(key, saved[key])) values[key] = saved[key];
   } catch {
     // unreadable or blocked storage: fall back to defaults
   }
-  if (values.flash) {
-    values.memory = values.ear = false;
-    if (values.mode === "attack") values.mode = "notes";
-  }
+  if (isFlash(values) && values.mode === "attack") values.mode = "notes";
   return values;
 }
 
@@ -173,12 +184,12 @@ export const settings = {
   all: () => ({ ...values }),
   set(key, value) {
     if (!isValid(key, value) || values[key] === value) return;
-    if (key === "mode" && value === "attack" && values.flash) return;
+    if (key === "mode" && !testModes(values).includes(value)) return;
     values = { ...values, [key]: value };
     if (value === true && PRESENTATION_KEYS.includes(key)) {
       for (const presentation of PRESENTATION_KEYS) values[presentation] = presentation === key;
-      if (values.flash && values.mode === "attack") values.mode = "notes";
     }
+    if (isFlash(values) && values.mode === "attack") values.mode = "notes";
     save(values);
     for (const fn of listeners) fn(key, value);
   },

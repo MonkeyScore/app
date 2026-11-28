@@ -1,4 +1,6 @@
 // Local result history, activity counters and personal bests (localStorage only; no backend).
+import { isFlash } from "./settings.js";
+
 const RESULTS_KEY = "monkeyscore.results";
 // Personal bests per ranked level (or "practice") + mode + length.
 const PBS_KEY = "monkeyscore.bests";
@@ -28,8 +30,8 @@ export function notationKey(cfg) {
   const style = cfg.chordStyle === "random" ? `chords${cfg.maxChordNotes}` : cfg.chordStyle;
   const chords = cfg.chords ? `${style}^${cfg.chordPower ?? 1}` : "single";
   const ear = cfg.ear && `ear${cfg.earBatch ?? 1}`;
-  const flash = cfg.flash && `flash${cfg.flashBatch}@${cfg.flashDuration}ms`;
-  return [cfg.clef, cfg.accidentals, `ledger${cfg.ledgerLines}`, chords, cfg.memory && `memory${cfg.memoryBatch ?? ""}`, ear, flash].filter(Boolean).join("|");
+  const memory = isFlash(cfg) ? `flash${cfg.memoryBatch}@${cfg.flashDuration}ms` : cfg.memory && `memory${cfg.memoryBatch ?? ""}`;
+  return [cfg.clef, cfg.accidentals, `ledger${cfg.ledgerLines}`, chords, memory, ear].filter(Boolean).join("|");
 }
 
 /** A test configuration: mode, length and notation (used for pace-caret averages and the stats filter). */
@@ -84,7 +86,8 @@ export function saveResult(result, cfg, rank = null) {
     chords: cfg.chords,
     memory: cfg.memory,
     ear: cfg.ear,
-    ...(cfg.flash && { flash: true, flashBatch: cfg.flashBatch, flashDuration: cfg.flashDuration }),
+    ...(cfg.memory && { memoryBatch: cfg.memoryBatch }),
+    ...(isFlash(cfg) && { flash: true, flashDuration: cfg.flashDuration }),
     ...result,
   };
   const results = read(RESULTS_KEY, []);
