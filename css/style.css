@@ -197,12 +197,18 @@ a {
   align-items: center;
 }
 
-.flash-pick {
+.foldable-pick {
   --pick-width: 5rem;
   --folded-width: 0;
   --folded-padding: 0;
   --folded-opacity: 0;
   --folded-visibility: hidden;
+}
+
+.number-pick-label {
+  display: inline-flex;
+  align-items: center;
+  color: var(--sub-color);
 }
 
 .number-pick .text-button {
@@ -241,9 +247,8 @@ a {
     text-underline-offset: 0.3em;
   }
 
-  /* only the selected presentation and mode keep their icon; the group size is labeled by its presentation */
-  .config-bar .text-button:not(.active) > .icon:first-child:not(:only-child),
-  .config-bar .group > .group-icon {
+  /* Only the selected presentation and mode keep their icon. */
+  .config-bar .text-button:not(.active) > .icon:first-child:not(:only-child) {
     display: none;
   }
 }
@@ -268,13 +273,6 @@ a {
   align-items: center;
   overflow: hidden; /* groups grow in / collapse by width */
   white-space: nowrap;
-}
-
-.config-bar .group-icon {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 0.25rem 0 0.5rem;
-  color: var(--sub-color);
 }
 
 .config-bar .divider {
@@ -382,12 +380,6 @@ svg.staff .item.hidden,
 svg.staff.flash-faded .item,
 svg.staff.flash-answer .item.pending:not(.shake) {
   opacity: 0;
-}
-
-.flash-pick-label {
-  display: inline-flex;
-  align-items: center;
-  color: var(--sub-color);
 }
 
 svg.staff .note-name {
@@ -2388,10 +2380,6 @@ svg.staff .caret.shake > * {
   .config-bar .text-button {
     gap: 0.25rem;
     padding: 0.45rem 0.18rem;
-  }
-
-  .config-bar .group-icon {
-    padding: 0 0.15rem 0 0.25rem;
   }
 
   .config-bar .divider {

@@ -282,8 +282,7 @@ function stopAutoplay() {
 
 
 /**
- * Number choices (group size, length). On phones only the selected one shows; clicking it slides the
- * others in, and a pick (or a click elsewhere) folds them away again (style.css: .number-pick).
+ * Labeled number choices fold on all screens. Unlabeled choices fold on compact screens.
  */
 const numberPick = (buttons) => `<span class="number-pick">${buttons}</span>`;
 const COMPACT_BAR = window.matchMedia("(max-width: 700px), (max-height: 500px)"); // as in style.css
@@ -299,6 +298,18 @@ function renderConfig() {
   // Custom value button: the wrench, plus the value when it's the one in use.
   const custom = (action, isCustom, value, tip) =>
     `<button class="text-button custom-pick${isCustom ? " active" : ""}" data-action="${action}" aria-label="${tip}"${tipAttr(tip)}>${icon("wrench")}${isCustom ? `<span>: ${value}</span>` : ""}</button>`;
+  const labeledPick = (key, symbol, title, presets, action = key, customTip = `custom ${title}`) => {
+    const value = s[key];
+    const choices = [...new Set([...presets, value])].sort((a, b) => a - b);
+    return {
+      id: key,
+      html: `<span class="number-pick-label" aria-hidden="true">${icon(symbol)}:</span>
+        <span class="number-pick foldable-pick" role="group" aria-label="${title}">
+          ${choices.map((v) => button(key, v, key === "flashDuration" ? `${v / 1000}s` : v, null, v === value)).join("")}
+          ${custom(action, false, "", customTip)}
+        </span>`,
+    };
+  };
   const current = presentationOf(s);
   const groups = [
     {
@@ -308,44 +319,21 @@ function renderConfig() {
   ];
   // How many notes at a time: memorized (memory) or heard in a row (ear).
   if (s.memory) {
-    groups.push({
-      id: "batch-memory",
-      html: `<span class="group-icon">${icon("eyeOff")}</span>${numberPick(
-        s.memoryPresets.map((v) => button("memoryBatch", v, v, null, s.memoryBatch === v)).join("") +
-          custom("memory-custom", !s.memoryPresets.includes(s.memoryBatch), s.memoryBatch, "custom batch size and quick picks"),
-      )}`,
-    });
+    groups.push(labeledPick("memoryBatch", "note", "memory batch size", s.memoryPresets, "memory-custom", "custom batch size and quick picks"));
   } else if (s.ear) {
-    groups.push({
-      id: "batch-ear",
-      html: `<span class="group-icon">${icon("ear")}</span>${numberPick(
-        s.earPresets.map((v) => button("earBatch", v, v, null, s.earBatch === v)).join("") +
-          custom("ear-custom", !s.earPresets.includes(s.earBatch), s.earBatch, "custom group size and quick picks"),
-      )}`,
-    });
+    groups.push(labeledPick("earBatch", "note", "ear group size", s.earPresets, "ear-custom", "custom group size and quick picks"));
   } else if (s.flash) {
-    for (const [key, symbol, title, presets] of [
-      ["flashBatch", "note", "flash batch size", [2, 4, 8]],
-      ["flashDuration", "clock", "flash preview duration", [500, 1000, 2000, 3000]],
-    ]) {
-      const label = (v) => key === "flashDuration" ? `${v / 1000}s` : v;
-      const choices = presets.includes(s[key]) ? presets : [...presets, s[key]].sort((a, b) => a - b);
-      groups.push({
-        id: key,
-        html: `<span class="flash-pick-label" aria-hidden="true">${icon(symbol)}:</span>
-          <span class="number-pick flash-pick" role="group" aria-label="${title}">
-            ${choices.map((v) => button(key, v, label(v), null, s[key] === v)).join("")}
-            ${custom(key, false, "", `custom ${title}`)}
-          </span>`,
-      });
-    }
+    groups.push(labeledPick("flashBatch", "note", "flash batch size", [2, 4, 8]));
+    groups.push(labeledPick("flashDuration", "clock", "flash preview duration", [500, 1000, 2000, 3000]));
   }
   // Second section (wraps to its own row as a whole when the bar doesn't fit on one): mode and length.
   syncGroups(els.configPresentation, groups);
   groups.length = 0;
   groups.push({ id: "modes", html: MODES.filter(([mode]) => !s.flash || mode !== "attack").map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode)).join("") });
   const [valueKey, values] = MODE_VALUES[s.mode] ?? [];
-  if (valueKey) {
+  if (valueKey === "notesCount") {
+    groups.push(labeledPick(valueKey, "note", CUSTOM_LENGTH[valueKey].title, values, "length-custom"));
+  } else if (valueKey) {
     groups.push({
       id: `lengths-${s.mode}`,
       html: numberPick(
@@ -411,7 +399,7 @@ function syncGroups(container, groups) {
       grow = animate;
     }
     if (el.dataset.html !== html) {
-      const previousWidth = el.querySelector(".flash-pick") ? el.offsetWidth : 0;
+      const previousWidth = el.querySelector(".foldable-pick") ? el.offsetWidth : 0;
       el.innerHTML = html;
       el.dataset.html = html;
       if (previousWidth && previousWidth !== el.offsetWidth) {
@@ -441,7 +429,7 @@ async function onConfigClick(e) {
   btn.blur();
   const pick = btn.closest(".number-pick");
   foldNumberPicks(pick);
-  if (pick && (COMPACT_BAR.matches || pick.classList.contains("flash-pick"))) {
+  if (pick && (COMPACT_BAR.matches || pick.classList.contains("foldable-pick"))) {
     // folded: the click unfolds it; unfolded: picking the selected one again just folds it
     if (!pick.classList.contains("open")) return pick.classList.add("open");
     if (btn.classList.contains("active") && !btn.dataset.action) return pick.classList.remove("open");
