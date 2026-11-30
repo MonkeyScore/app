@@ -1,5 +1,5 @@
 // Dropdown menu anchored under an element (e.g. the clef / key words above the staff).
-// items: [{ label, active, run, tip, sub }] ({ divider: true } draws a line), or a function returning
+// items: [{ label, active, run, tip, sub }], with optional dividers and headings, or a function returning
 // them (rebuilt after each pick, so the checkmarks follow). An item with `sub` opens a side panel on hover
 // or click; sub is a list of columns: [{ title, items: [{ label, active, run }] }].
 // Instead of items, { columns } shows such columns in the dropdown itself.
@@ -11,12 +11,13 @@ let open = null; // { anchor, close }
 
 export const isMenuOpen = () => !!open;
 
-const itemHtml = (item, attrs) =>
-  item.divider
-    ? `<div class="dropdown-divider" role="separator"></div>`
-    : `<button class="dropdown-item${item.active ? " active" : ""}${item.sub ? " has-sub" : ""}" role="menuitem" ${attrs}${tipAttr(item.tip, "right")}>${
+const itemHtml = (item, attrs) => {
+  if (item.divider) return `<div class="dropdown-divider" role="separator"></div>`;
+  if (item.heading) return `<div class="dropdown-col-title">${item.heading}</div>`;
+  return `<button class="dropdown-item${item.active ? " active" : ""}${item.sub ? " has-sub" : ""}" role="menuitem" ${attrs}${tipAttr(item.tip, "right")}>${
     item.active ? icon("check") : `<span class="icon"></span>`
   }<span>${item.label}</span>${item.sub ? `<span class="sub-arrow">${icon("chevronRight")}</span>` : ""}</button>`;
+};
 
 const columnsHtml = (columns) =>
   columns
@@ -48,9 +49,15 @@ export function openMenu(anchor, source) {
 
   const box = anchor.getBoundingClientRect();
   const left = Math.min(window.scrollX + box.left, window.scrollX + document.documentElement.clientWidth - el.offsetWidth - 8);
+  const below = window.innerHeight - box.bottom - 14;
+  const above = box.top - 14;
+  const opensAbove = el.offsetHeight > below && above > below;
+  const available = Math.max(36, opensAbove ? above : below);
+  el.style.maxHeight = items.columns ? `${available}px` : `min(20rem, ${available}px)`;
   el.style.left = `${Math.max(8, left)}px`;
-  el.style.top = `${window.scrollY + box.bottom + 6}px`;
-  el.querySelector(".active")?.scrollIntoView({ block: "nearest" });
+  el.style.top = `${window.scrollY + (opensAbove ? box.top - el.offsetHeight - 6 : box.bottom + 6)}px`;
+  const active = el.querySelector(".active");
+  if (active && el.scrollHeight > el.clientHeight) el.scrollTop = Math.max(0, active.offsetTop + active.offsetHeight - el.clientHeight);
 
   // Side panel for an item with sub-columns.
   let panel = null;

@@ -31,7 +31,7 @@ function renderHeader() {
 
 function renderFooter() {
   document.getElementById("bottom").innerHTML = `
-    <div class="keytips"><kbd>tab</kbd> - restart test<br /><kbd>esc</kbd> or <kbd>ctrl</kbd> + <kbd>shift</kbd> + <kbd>p</kbd> - command line</div>
+    <div class="keytips"><span class="test-restart-tip"><kbd>tab</kbd> - restart test<br /></span><kbd>esc</kbd> or <kbd>ctrl</kbd> + <kbd>shift</kbd> + <kbd>p</kbd> - command line</div>
     <div class="footer-row">
       <div class="footer-links">
         <a href="https://github.com/MonkeyScore/app" target="_blank" rel="noopener">${icon("code")}<span>github</span></a>

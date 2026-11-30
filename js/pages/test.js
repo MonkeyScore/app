@@ -14,12 +14,14 @@ import { TestEngine } from "../engine.js";
 import { computeResults, renderResults } from "../results.js";
 import { bestKey, configKey, loadPbs, loadResults, recordPlayTime, recordTestStart, saveResult } from "../history.js";
 import { applyLevel, LEVELS, matchingLevel, rankStatus, restoreCustom } from "../levels.js";
+import { LESSON_LENGTH, LESSONS, continueLesson, createLessonRun, lessonAfter, loadLessonProgress, saveLessonProgress } from "../lessons.js";
+import { drawLessonExample, renderLessonCatalog, renderLessonIntro, renderLessonResult } from "../lesson-ui.js";
 import { tipAttr } from "../tooltip.js";
 import { notify } from "../notify.js";
 import { audio } from "../audio.js";
 import { themeNames } from "../theme.js";
 import { askNumber, isPaletteOpen, openShare } from "../palette.js";
-import { closeMenu, openMenu } from "../menu.js";
+import { closeMenu, isMenuOpen, openMenu } from "../menu.js";
 import { valueLabel } from "../setting-defs.js";
 import { debug } from "../debug.js";
 
@@ -91,6 +93,8 @@ let resultChartObserver;
 let flashFrame, flashTimer;
 let resultsShownAt = 0;
 let menuChange = false; // a settings change made from the MIDI menu keeps the results screen up
+let activeLesson = null;
+const COMPACT_PIANO = matchMedia("(max-width: 540px)");
 
 export function mount(container) {
   root = document.createElement("div");
@@ -99,15 +103,29 @@ export function mount(container) {
     <div class="config-bar" role="toolbar" aria-label="test configuration">
       <div class="config-section" data-section="presentation"></div><span class="divider section-divider"></span><div class="config-section" data-section="mode"></div>
     </div>
+    <div class="lesson-toolbar" hidden>
+      <button class="text-button" data-lesson-action="browse">${icon("lines")} Lessons</button>
+      <button class="text-button" data-lesson-action="exit">Exit lesson</button>
+    </div>
+    <section class="lesson-panel lesson-intro" aria-labelledby="lesson-intro-title" hidden></section>
     <div class="test-area">
       <div class="test-top"><div class="test-counter"></div><div class="test-meta"></div></div>
-      <div class="staff-wrap"></div>
+      <div class="staff-wrap" tabindex="-1"></div>
       <div class="input-hint"></div>
     </div>
     <div class="results" hidden></div>
+    <section class="lesson-panel lesson-result" aria-labelledby="lesson-result-title" hidden></section>
     <div class="midi-menu" hidden></div>
-    <div class="piano-wrap"></div>
-    <button class="restart-button" aria-label="restart test">${icon("restart")}</button>`;
+    <div class="piano-wrap">
+      <div class="lesson-piano-nav" hidden>
+        <button class="button" data-lesson-action="octave-down">Octave down</button>
+        <span></span>
+        <button class="button" data-lesson-action="octave-up">Octave up</button>
+      </div>
+      <div class="piano-keys"></div>
+    </div>
+    <button class="restart-button" aria-label="restart test">${icon("restart")}</button>
+    <dialog class="lesson-catalog" aria-labelledby="lesson-catalog-title"></dialog>`;
   container.appendChild(root);
   els = {
     config: root.querySelector(".config-bar"),
@@ -119,24 +137,34 @@ export function mount(container) {
     staff: root.querySelector(".staff-wrap"),
     hint: root.querySelector(".input-hint"),
     results: root.querySelector(".results"),
+    lessonToolbar: root.querySelector(".lesson-toolbar"),
+    lessonIntro: root.querySelector(".lesson-intro"),
+    lessonResult: root.querySelector(".lesson-result"),
+    lessonCatalog: root.querySelector(".lesson-catalog"),
     menu: root.querySelector(".midi-menu"),
     piano: root.querySelector(".piano-wrap"),
+    pianoKeys: root.querySelector(".piano-keys"),
+    pianoNav: root.querySelector(".lesson-piano-nav"),
+    restart: root.querySelector(".restart-button"),
   };
 
   els.config.addEventListener("click", onConfigClick);
   const onOutside = (e) => !els.config.contains(e.target) && foldNumberPicks();
   document.addEventListener("pointerdown", onOutside);
   els.meta.addEventListener("click", onMetaClick);
-  root.querySelector(".restart-button").addEventListener("click", (e) => {
+  root.addEventListener("click", onLessonClick);
+  els.lessonCatalog.addEventListener("keydown", (e) => e.stopPropagation());
+  els.restart.addEventListener("click", (e) => {
     e.currentTarget.blur();
     restart();
   });
   document.addEventListener("keydown", onKeyDown);
   window.addEventListener("monkeyscore:restart", restart);
-  document.addEventListener("mousemove", exitFocusMode);
+  document.addEventListener("pointermove", exitFocusMode);
   resizeObserver = new ResizeObserver((entries) => {
     for (const { target } of entries) {
       if (target === els.staff) draw();
+      else if (target === els.lessonIntro) drawLessonIntro();
       else markConfigWrap();
     }
   });
@@ -144,14 +172,18 @@ export function mount(container) {
   resizeObserver.observe(els.config);
   resizeObserver.observe(els.configPresentation); // (their widths change as groups grow in or collapse)
   resizeObserver.observe(els.configMode);
+  resizeObserver.observe(els.lessonIntro);
 
   keyboardInput.setOctave(DEFAULT_OCTAVE[settings.get("clef")]);
   keyboardInput.attach();
   const onScreenHeight = () => draw();
+  const onPianoWidth = () => { if (test?.lesson) renderPiano(); };
   SHORT_SCREEN.addEventListener("change", onScreenHeight);
+  COMPACT_PIANO.addEventListener("change", onPianoWidth);
   cleanups = [
     () => document.removeEventListener("pointerdown", onOutside),
     () => SHORT_SCREEN.removeEventListener("change", onScreenHeight),
+    () => COMPACT_PIANO.removeEventListener("change", onPianoWidth),
     () => keyboardInput.detach(),
     input.subscribe(onInput),
     onMidiChange(() => {
@@ -159,9 +191,11 @@ export function mount(container) {
       renderMidiMenu();
     }),
     keyboardInput.onOctaveChange((octave) => {
+      if (!els.lessonIntro.hidden) return;
       notify(`keyboard: z = C${octave}`, { duration: 1500 });
       renderHint();
-      piano?.setLabels(pianoLabels());
+      if (test?.lesson && COMPACT_PIANO.matches) renderPiano();
+      else piano?.setLabels(pianoLabels());
     }),
     settings.subscribe(onSetting),
     debug.subscribe((on) => {
@@ -173,7 +207,7 @@ export function mount(container) {
 
   renderConfig();
   renderPiano();
-  restart();
+  restart({ intro: !!activeLesson });
 }
 
 export function unmount() {
@@ -184,16 +218,25 @@ export function unmount() {
   exitFocusMode();
   document.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("monkeyscore:restart", restart);
-  document.removeEventListener("mousemove", exitFocusMode);
+  document.removeEventListener("pointermove", exitFocusMode);
   resizeObserver.disconnect();
   resultChartObserver?.disconnect();
   cleanups.forEach((fn) => fn());
   piano?.destroy();
   piano = null;
+  test = null;
   root.remove();
 }
 
 function onSetting(key) {
+  if (activeLesson) {
+    if (key === "keyLabels") piano?.setLabels(pianoLabels());
+    if (REDRAW_KEYS.has(key)) {
+      drawLessonIntro();
+      draw();
+    }
+    return;
+  }
   if (key === "clef") keyboardInput.setOctave(DEFAULT_OCTAVE[settings.get("clef")]);
   if (PIANO_KEYS.has(key)) renderPiano();
   if (RESTART_KEYS.has(key)) {
@@ -215,9 +258,11 @@ function scheduleRestart() {
   });
 }
 
-const showingResults = () => !els.results.hidden;
+const showingResults = () => !els.results.hidden || !els.lessonResult.hidden;
 
 function onKeyDown(e) {
+  if (isMenuOpen() || isPaletteOpen() || !els.lessonIntro.hidden) return;
+  if (test?.lesson && (e.key === "Tab" || e.code === "Space" || e.target.closest("button"))) return;
   if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
     e.preventDefault();
     restart();
@@ -235,6 +280,57 @@ function onKeyDown(e) {
       e.preventDefault();
       action();
     }
+  }
+}
+
+// ---- lessons ----
+
+function openLessonCatalog(anchor) {
+  closeMenu();
+  anchor.focus({ preventScroll: true });
+  renderLessonCatalog(els.lessonCatalog, activeLesson);
+  els.lessonCatalog.showModal();
+}
+
+function selectLesson(lesson) {
+  closeMenu();
+  if (els.lessonCatalog.open) els.lessonCatalog.close();
+  activeLesson = lesson;
+  restart({ intro: true });
+  els.lessonIntro.querySelector("h1").focus({ preventScroll: true });
+}
+
+function drawLessonIntro() {
+  if (!els.lessonIntro.hidden) drawLessonExample(els.lessonIntro, test.lesson, staffSpaceOf(settings.get("noteSize")));
+}
+
+function onLessonClick(e) {
+  const button = e.target.closest("[data-lesson-action], [data-lesson-pick]");
+  if (!button) return;
+  if (button.dataset.lessonPick) return selectLesson(LESSONS.find((lesson) => lesson.id === button.dataset.lessonPick));
+  switch (button.dataset.lessonAction) {
+    case "browse": return openLessonCatalog(button);
+    case "close": return els.lessonCatalog.close();
+    case "exit":
+      activeLesson = null;
+      renderConfig();
+      restart();
+      els.meta.querySelector('[data-pick="level"]').focus({ preventScroll: true });
+      return;
+    case "start":
+      els.lessonIntro.hidden = true;
+      els.area.hidden = false;
+      els.restart.hidden = false;
+      renderPiano();
+      draw();
+      els.staff.focus({ preventScroll: true });
+      return;
+    case "retry":
+      restart();
+      els.staff.focus({ preventScroll: true });
+      return;
+    case "octave-down": return keyboardInput.setOctave(lessonPianoOctave(test.lesson) - 1);
+    case "octave-up": return keyboardInput.setOctave(lessonPianoOctave(test.lesson) + 1);
   }
 }
 
@@ -451,15 +547,36 @@ function pianoRange(clef, ledgerLines) {
 }
 
 const pianoLabels = () => (settings.get("keyLabels") ? keyboardInput.labels() : null);
+const octaveOf = (midi) => Math.floor(midi / 12) - 1;
+const lastPianoOctave = ({ low, high }) => Math.max(octaveOf(low), octaveOf(high) - 1);
+const lessonPianoOctave = (run) => Math.max(octaveOf(run.low), Math.min(lastPianoOctave(run), keyboardInput.octave));
 
 function renderPiano() {
   piano?.destroy();
   piano = null;
   const s = settings.all();
-  els.piano.hidden = !s.onScreenKeyboard || showingResults();
-  if (!s.onScreenKeyboard) return;
-  const [low, high] = pianoRange(s.clef, s.ledgerLines);
-  piano = createPiano(els.piano, {
+  const lesson = test?.lesson;
+  els.piano.hidden = !(lesson || s.onScreenKeyboard) || showingResults() || !els.lessonIntro.hidden;
+  els.pianoNav.hidden = true;
+  if (lesson ? els.piano.hidden : !s.onScreenKeyboard) return;
+
+  let low, high;
+  if (lesson) {
+    const compact = COMPACT_PIANO.matches && lastPianoOctave(lesson) > octaveOf(lesson.low);
+    const octave = compact ? lessonPianoOctave(lesson) : octaveOf(lesson.low);
+    low = (octave + 1) * 12;
+    high = Math.max(low + 12, lesson.high + 1);
+    if (compact) {
+      high = Math.min(high, low + 23);
+      els.pianoNav.hidden = false;
+      els.pianoNav.querySelector("span").textContent = `C${octave} and up`;
+      els.pianoNav.querySelector('[data-lesson-action="octave-down"]').disabled = octave <= octaveOf(lesson.low);
+      els.pianoNav.querySelector('[data-lesson-action="octave-up"]').disabled = octave >= lastPianoOctave(lesson);
+    }
+  } else {
+    [low, high] = pianoRange(s.clef, s.ledgerLines);
+  }
+  piano = createPiano(els.pianoKeys, {
     low,
     high,
     interactive: true,
@@ -673,7 +790,7 @@ function playSequence(a, b) {
  * otherwise play the current note or chord.
  */
 function playCurrent() {
-  if (test?.cfg.flash) return false;
+  if (test?.cfg.flash || test?.lesson) return false;
   const engine = test?.engine;
   const item = engine?.items[engine.index];
   if (!item || engine.state === "done") return false;
@@ -947,22 +1064,29 @@ function drawAttack() {
  * Tests where a debug cheat was used aren't recorded at all.
  */
 function recordAbandoned() {
-  if (test?.engine?.state !== "running" || test.cheated) return;
+  if (test?.engine?.state !== "running" || test.cheated || test.lesson) return;
   recordTestStart();
   recordPlayTime(performance.now() - test.engine.startTime);
 }
 
-function restart() {
+function restart({ intro = false } = {}) {
   resultChartObserver?.disconnect();
   resultChartObserver = null;
   recordAbandoned();
   stopTimers();
   exitFocusMode();
+  const hadLesson = !!test?.lesson;
+  if (hadLesson || activeLesson) stopAutoplay();
   if (settings.get("randomTheme")) {
     const names = themeNames().filter((n) => n !== settings.get("theme"));
     settings.set("theme", names[Math.floor(Math.random() * names.length)]);
   }
   const cfg = settings.all();
+  const lesson = activeLesson && createLessonRun(activeLesson, loadLessonProgress()[activeLesson.id]?.attempts);
+  if (lesson) Object.assign(cfg, lesson.cfg, {
+    mode: "notes", notesCount: LESSON_LENGTH, memory: false, ear: false, ignoreOctave: "off", fitRange: false,
+    keyLights: "off", paceCaret: "off", onScreenKeyboard: true,
+  });
   cfg.flash = isFlash(cfg);
   const { fifths, minor, harmonic } = resolveKey(cfg.keySignature);
   const genOpts = {
@@ -979,26 +1103,42 @@ function restart() {
     midiRange: cfg.fitRange && midiRange.isKnown() ? [midiRange.get().low, midiRange.get().high] : null,
   };
   const engine = new TestEngine({
-    items: generateItems(cfg.mode === "notes" ? wholeGroups(cfg.notesCount, groupSize(cfg)) : 100, genOpts),
+    items: lesson?.items ?? generateItems(cfg.mode === "notes" ? wholeGroups(cfg.notesCount, groupSize(cfg)) : 100, genOpts),
     mode: cfg.mode,
     chordWindow: cfg.chordWindow,
     ignoreOctave: cfg.ignoreOctave,
-    isOutsideMidiRange: (midi) => midiRange.isOutside(midi),
+    isOutsideMidiRange: lesson ? null : (midi) => midiRange.isOutside(midi),
     generateMore: cfg.mode === "notes" ? null : (count) => generateItems(count, genOpts),
   });
   const attack =
     cfg.mode === "attack" ? { lives: ATTACK_LIVES, startNpm: cfg.attackSpeed, npm: cfg.attackSpeed, peak: cfg.attackSpeed, distance: null, last: 0, raf: 0 } : null;
-  test = { cfg, fifths, minor, harmonic, genOpts, engine, attack, pace: paceFor(cfg), revealed: new Set(), wrongs: new Map(), lastFound: 0 };
+  test = { cfg, fifths, minor, harmonic, genOpts, engine, attack, lesson, pace: paceFor(cfg), revealed: new Set(), wrongs: new Map(), lastFound: 0 };
   view = null;
 
+  const showIntro = !!lesson && intro;
   els.results.hidden = true;
+  els.lessonResult.hidden = true;
   els.menu.hidden = true;
-  els.area.hidden = false;
+  els.area.hidden = showIntro;
+  els.lessonIntro.hidden = !showIntro;
+  els.config.hidden = !!lesson;
+  els.lessonToolbar.hidden = !lesson;
+  els.restart.hidden = showIntro;
   els.piano.hidden = !cfg.onScreenKeyboard;
+  root.classList.toggle("lesson-active", !!lesson);
+  if (lesson) keyboardInput.setOctave(octaveOf(lesson.low));
+  else if (hadLesson) keyboardInput.setOctave(DEFAULT_OCTAVE[cfg.clef]);
+  if (lesson || hadLesson) renderPiano();
   renderMeta();
   root.classList.remove("running");
   renderCounter();
   renderHint();
+  if (showIntro) {
+    renderLessonIntro(els.lessonIntro, lesson);
+    drawLessonIntro();
+    updateLights();
+    return;
+  }
   if (cfg.flash) flashBatch();
   else draw();
   updateLights();
@@ -1011,6 +1151,10 @@ const rangeTip = (cfg) => `range: leaps up to ${cfg.maxLeap === "any" ? "any siz
 /** Line above the staff: level, clef, key, chords, leaps and ledger lines, each a dropdown that changes the settings. */
 function renderMeta() {
   const { cfg, fifths, minor, harmonic } = test;
+  if (test.lesson) {
+    els.meta.innerHTML = `<span class="lesson-run-title">${test.lesson.lesson.title}</span><span class="lesson-detail">${keyName(fifths)}</span>`;
+    return;
+  }
   const clef = cfg.clef === "grand" ? "grand staff" : cfg.clef;
   const key = `${keyName(fifths, minor, harmonic)}${String(cfg.keySignature).startsWith("random") ? " (random)" : ""}${cfg.accidentals === "chromatic" ? ", chromatic" : ""}`;
   const rank = rankStatus(cfg, { hints: hintsUsed() });
@@ -1052,7 +1196,13 @@ function onMetaClick(e) {
     return openMenu(btn, () => {
       const current = matchingLevel(settings.all())?.id;
       return [
+        { heading: "Ranked" },
         ...LEVELS.map((l) => ({ label: l.id, tip: l.text, active: current === l.id, run: () => applyLevel(l.id) })),
+        { divider: true },
+        { heading: "Lessons" },
+        { label: "Continue lesson", run: () => selectLesson(continueLesson(loadLessonProgress())) },
+        { label: "Browse lessons", run: () => openLessonCatalog(btn) },
+        { divider: true },
         { label: "custom", tip: "your own settings (practice)", active: !current, run: restoreCustom },
       ];
     });
@@ -1103,7 +1253,7 @@ function onInput(ev) {
     return;
   }
   piano?.setPressed(ev.midi, true);
-  if (isPaletteOpen()) return; // notes don't count while the command line is open
+  if (isPaletteOpen() || els.lessonCatalog.open || !els.lessonIntro.hidden) return;
   if (showingResults()) return onMenuNote(ev);
   const engine = test?.engine;
   if (!engine || engine.state === "done" || test.flashPause) return;
@@ -1113,6 +1263,7 @@ function onInput(ev) {
   const before = engine.index;
   const out = engine.noteOn(ev.midi, ev.source, ev.time, input.isHeld);
   if (!out) return;
+  if (test.lesson) root.classList.add("lesson-focus");
   if (test.cfg.ear && !test.attack) stopEarPlayback(); // playing over the playback: stop it
   if (out.started) onStart();
   piano?.flash(ev.midi, out.correct ? "correct" : "error");
@@ -1142,7 +1293,13 @@ function onInput(ev) {
   }
   renderCounter();
   // Let the last note animate first (unless a restart happens meanwhile).
-  if (engine.state === "done") setTimeout(() => root?.isConnected && test?.engine === engine && showResults(), LINE_END_MS);
+  if (engine.state === "done") {
+    if (test.lesson) {
+      const clean = engine.results.filter((result) => result.clean).length;
+      test.lessonScore = { clean, saved: test.cheated ? null : saveLessonProgress(test.lesson.lesson, clean) };
+    }
+    setTimeout(() => root?.isConnected && test?.engine === engine && showResults(), LINE_END_MS);
+  }
 }
 
 /**
@@ -1188,7 +1345,7 @@ function onWrong(index) {
 
 function onStart() {
   root.classList.add("running");
-  document.body.classList.add("focus-mode");
+  if (!test.lesson) document.body.classList.add("focus-mode");
   view?.setBlink(false);
   if (test.attack) {
     test.attack.last = performance.now();
@@ -1214,6 +1371,18 @@ function showResults() {
   exitFocusMode();
   root.classList.remove("running");
   const { cfg, fifths, minor, harmonic, engine } = test;
+  if (test.lesson) {
+    const { clean, saved } = test.lessonScore;
+    els.area.hidden = true;
+    els.piano.hidden = true;
+    els.restart.hidden = true;
+    els.lessonResult.hidden = false;
+    renderLessonResult(els.lessonResult, test.lesson, clean, saved);
+    els.lessonResult.querySelector("h1").focus({ preventScroll: true });
+    resultsShownAt = performance.now();
+    renderMidiMenu();
+    return;
+  }
   const r = computeResults(engine, cfg, { peakNpm: test.attack?.peak });
   let isPb = false;
   if (!test.cheated) {
@@ -1247,6 +1416,14 @@ function showResults() {
 
 // ---- results-screen MIDI menu ----
 
+function midiMenuEntries() {
+  if (!test?.lesson) return MIDI_MENU;
+  const entries = [{ pc: 0, name: "C", label: () => "retry lesson", run: () => restart() }];
+  const next = lessonAfter(test.lesson.lesson);
+  if (next) entries.push({ pc: 7, name: "G", label: () => "next lesson", run: () => selectLesson(next) });
+  return entries;
+}
+
 function renderMidiMenu() {
   const connected = midiStatus().devices.length > 0;
   els.menu.hidden = !showingResults() || !connected;
@@ -1254,16 +1431,16 @@ function renderMidiMenu() {
   const s = settings.all();
   els.menu.innerHTML = `
     <div class="midi-menu-title">${icon("plug")}<span>midi controls · play any octave</span></div>
-    <div class="midi-menu-keys">${MIDI_MENU.map(
+    <div class="midi-menu-keys">${midiMenuEntries().map(
       (m) => `<span class="midi-menu-key" data-pc="${m.pc}"><kbd>${m.name}</kbd><span>${m.label(s)}</span></span>`,
     ).join("")}</div>`;
 }
 
 function onMenuNote(ev) {
   if (ev.source !== "midi" || performance.now() - resultsShownAt < MENU_LOCKOUT_MS) return;
-  const entry = MIDI_MENU.find((m) => m.pc === ((ev.midi % 12) + 12) % 12);
+  const entry = midiMenuEntries().find((m) => m.pc === ((ev.midi % 12) + 12) % 12);
   if (!entry) return;
-  if (entry.pc === 0) return entry.run();
+  if (test.lesson || entry.pc === 0) return entry.run();
   menuChange = true;
   try {
     entry.run(settings.all());
@@ -1291,7 +1468,7 @@ function renderCounter() {
     return;
   }
   els.counter.dataset.html = "";
-  if (!engine || engine.state !== "running") return void (els.counter.textContent = "");
+  if (!engine || (engine.state !== "running" && !test.lesson)) return void (els.counter.textContent = "");
   const { mode, timeLimit } = test.cfg;
   const main =
     mode === "notes" ? `${engine.index}/${engine.items.length}` : mode === "time" ? Math.max(0, Math.ceil(timeLimit - engine.elapsed(performance.now()) / 1000)) : engine.index;
@@ -1304,6 +1481,7 @@ function renderCounter() {
 
 function exitFocusMode() {
   document.body.classList.remove("focus-mode");
+  root?.classList.remove("lesson-focus");
 }
 
 // ---- staff lines ----
@@ -1335,7 +1513,7 @@ function draw({ enter = null, fast = false } = {}) {
   const { engine, genOpts, cfg } = test;
   let staffSpace = staffSpaceOf(s.noteSize);
   const width = els.staff.clientWidth;
-  const layout = { ...genOpts, noteNames: s.noteNames };
+  const layout = { ...genOpts, noteNames: !test.lesson && s.noteNames };
   let capacity = cfg.flash ? cfg.memoryBatch : lineCapacity(width / staffSpace, layout);
   // Groups (memory batch, ear group) stay on one line when they fit, so a rewind to a group's start
   // doesn't go back a line.
@@ -1350,7 +1528,8 @@ function draw({ enter = null, fast = false } = {}) {
 
   // Line ranges [start, end) to show.
   const ranges = [];
-  const rowCount = cfg.flash || SHORT_SCREEN.matches ? 1 : s.staffLines;
+  const compactLesson = test.lesson && (cfg.clef === "grand" || COMPACT_PIANO.matches);
+  const rowCount = cfg.flash || SHORT_SCREEN.matches || compactLesson ? 1 : s.staffLines;
   for (let l = 0; l < rowCount; l++) {
     const a = pageStart + l * capacity;
     if (a >= engine.items.length) break;

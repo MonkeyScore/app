@@ -175,6 +175,326 @@ a {
   gap: 2rem;
 }
 
+.lesson-active {
+  gap: clamp(0.75rem, 2.5vh, 1.5rem);
+}
+
+:is(.config-bar, .lesson-toolbar, .lesson-panel, .lesson-piano-nav)[hidden],
+#app:has(.lesson-active) .test-restart-tip {
+  display: none;
+}
+
+.lesson-toolbar {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border-bottom: 1px solid var(--sub-alt-color);
+  font-size: 0.85rem;
+  transition: opacity 0.25s;
+}
+
+.lesson-focus .lesson-toolbar:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: none) {
+  .lesson-focus .lesson-toolbar:not(:focus-within) {
+    opacity: 0.7;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lesson-toolbar {
+    transition: none;
+  }
+}
+
+.lesson-toolbar .text-button {
+  color: var(--text-color);
+}
+
+.lesson-toolbar .text-button:hover {
+  color: var(--main-color);
+}
+
+.lesson-panel {
+  align-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 1.5rem;
+  width: min(100%, 42rem);
+  padding: clamp(1rem, 4vw, 2rem);
+  text-align: center;
+}
+
+.lesson-heading h1,
+.lesson-catalog h2 {
+  margin: 0;
+  font-size: clamp(1.4rem, 4vw, 2.1rem);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.lesson-heading h1 {
+  margin-top: 0.35rem;
+}
+
+.lesson-heading h1:focus,
+.lesson-active .staff-wrap:focus {
+  outline: none;
+}
+
+.lesson-heading p {
+  margin: 0.7rem 0 0;
+  max-width: 48ch;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.lesson-position {
+  color: var(--main-color);
+  font-size: 0.8rem;
+}
+
+.lesson-example {
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--sub-alt-color);
+}
+
+.lesson-example svg.staff .item {
+  fill: var(--text-color);
+}
+
+.lesson-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem 1rem;
+}
+
+.lesson-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.875rem;
+}
+
+.lesson-detail,
+.lesson-rating p {
+  color: color-mix(in srgb, var(--text-color) 78%, var(--bg-color));
+  font-size: 0.8rem;
+}
+
+.lesson-active .test-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.lesson-active .test-counter {
+  position: static;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lesson-active .test-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: end;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  line-height: 1.4;
+  text-align: right;
+  opacity: 1;
+}
+
+.lesson-run-title {
+  color: var(--text-color);
+}
+
+.lesson-active svg.staff .item.pending {
+  fill: var(--text-color);
+}
+
+.lesson-active .piano-wrap {
+  max-width: 54rem;
+}
+
+.lesson-active .piano {
+  height: clamp(4.25rem, 13vh, 6rem);
+}
+
+.lesson-piano-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.75rem;
+}
+
+.lesson-piano-nav button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lesson-piano-nav button:disabled:hover {
+  background: var(--sub-alt-color);
+  color: var(--text-color);
+}
+
+.lesson-rating {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.lesson-rating p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.lesson-stars {
+  color: color-mix(in srgb, var(--text-color) 58%, var(--bg-color));
+  white-space: nowrap;
+  letter-spacing: 0.09em;
+}
+
+.lesson-stars span {
+  color: var(--main-color);
+}
+
+.lesson-rating .lesson-stars {
+  font-size: clamp(2rem, 7vw, 3rem);
+  line-height: 1;
+}
+
+.lesson-catalog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(54rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  padding: 0;
+  border: 1px solid var(--sub-color);
+  border-radius: var(--radius);
+  background: var(--bg-color);
+  color: var(--text-color);
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.3);
+}
+
+.lesson-catalog::backdrop {
+  background: rgb(0 0 0 / 0.56);
+}
+
+.lesson-catalog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--sub-alt-color);
+}
+
+.lesson-catalog-header .button {
+  font-size: 0.8rem;
+}
+
+.lesson-catalog-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1.25rem;
+  padding: 1.1rem 1.25rem 1.25rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.lesson-catalog-section {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.lesson-catalog-section h3 {
+  margin: 0 0.5rem 0.2rem;
+  color: color-mix(in srgb, var(--text-color) 68%, var(--bg-color));
+  font-size: 0.8rem;
+  font-weight: normal;
+}
+
+.lesson-row {
+  display: grid;
+  grid-template-columns: 3ch minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.4rem;
+  padding: 0.4rem 0.55rem;
+  border-radius: var(--radius);
+  font-size: 0.84rem;
+  text-align: left;
+}
+
+.lesson-row:hover,
+.lesson-row:focus-visible {
+  background: var(--sub-alt-color);
+}
+
+.lesson-row:focus-visible {
+  outline-color: var(--text-color);
+  outline-offset: -2px;
+}
+
+.lesson-row[aria-current] {
+  color: var(--main-color);
+}
+
+.lesson-row-number,
+.lesson-unplayed {
+  color: color-mix(in srgb, var(--text-color) 72%, var(--bg-color));
+}
+
+.lesson-unplayed {
+  padding-right: 0.15rem;
+}
+
+@media (min-width: 940px) {
+  .lesson-catalog[open] {
+    width: min(64rem, calc(100% - 1.5rem));
+  }
+
+  .lesson-catalog-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .lesson-catalog-list {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.75rem;
+  }
+
+  .lesson-row {
+    min-height: 2.75rem;
+  }
+
+  .lesson-panel {
+    gap: 1rem;
+    padding-inline: 0;
+  }
+
+  .lesson-active .piano {
+    min-width: 0;
+  }
+}
+
 .config-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1130,7 +1450,7 @@ body.focus-mode .restart-button {
   transition: opacity 0.2s;
 }
 
-.test-page.running .test-meta {
+.test-page:not(.lesson-active).running .test-meta {
   opacity: 0;
   pointer-events: none;
 }
