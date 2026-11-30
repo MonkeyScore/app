@@ -3,7 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests"
+    "test": "node --test tests",
+    "typecheck": "tsc --project jsconfig.json"
   },
-  "license": "GPL-3.0-only"
+  "license": "GPL-3.0-only",
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
 }

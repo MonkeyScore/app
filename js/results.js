@@ -13,6 +13,10 @@ const kogasa = (cv) => 100 * (1 - Math.tanh(cv + cv ** 3 / 3 + cv ** 5 / 5));
  * Every item is eventually played correctly, so speed counts all completed items: wrong notes
  * cost time (and accuracy) rather than being skipped. The first item starts the clock, so it is
  * excluded from speed (it took no measurable time).
+ * @template {import("./engine.js").EngineItem} Item
+ * @param {import("./engine.js").TestEngine<Item>} engine
+ * @param {Pick<import("./settings.js").Settings, "mode" | "timeLimit">} cfg
+ * @param {{ peakNpm?: number }} [options]
  */
 export function computeResults(engine, cfg, { peakNpm = 0 } = {}) {
   const start = engine.startTime;

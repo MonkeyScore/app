@@ -3,10 +3,25 @@ import { keyAlter, midiOf, STEP_NAMES } from "./music.js";
 
 export const LESSON_LENGTH = 16;
 
+/** @typedef {{ staff: import("./music.js").Staff, prompt: string }} LessonPrompt */
+/** @typedef {{ count: number, pool: LessonPrompt[], maxLeap?: number }} LessonGroup */
+/**
+ * @typedef {{ id: string, title: string, intro: string | string[], clef?: import("./settings.js").Settings["clef"],
+ *   ledgerLines?: import("./settings.js").Settings["ledgerLines"], fifths?: number[], alternate?: boolean,
+ *   groups: LessonGroup[], example?: LessonPrompt[], examples?: LessonPrompt[][],
+ * }} LessonDefinition
+ */
+/** @typedef {{ bestClean: number, attempts: number }} LessonProgress */
+
+/** @param {LessonPrompt["staff"]} staff @param {string} prompts */
 const pitches = (staff, prompts) => prompts.split(" ").map((prompt) => ({ staff, prompt }));
+/** @param {string} prompts */
 const treble = (prompts) => pitches("treble", prompts);
+/** @param {string} prompts */
 const bass = (prompts) => pitches("bass", prompts);
+/** @param {number} count @param {...LessonPrompt[]} pools */
 const group = (count, ...pools) => ({ count, pool: pools.flat() });
+/** @param {number} maxLeap @param {LessonPrompt[]} pool */
 const walk = (maxLeap, pool) => ({ count: LESSON_LENGTH, pool, maxLeap });
 
 const trebleStaff = treble("E4 F4 G4 A4 B4 C5 D5 E5 F5");
@@ -17,6 +32,7 @@ const farther = [...treble("B5 C6"), ...bass("C2 D2")];
 const thirds = treble("E4+G4 F4+A4 G4+B4 A4+C5 B4+D5 C5+E5 D5+F5");
 const triads = treble("F4+A4+C5 G4+B4+D5 A4+C5+E5");
 
+/** @type {{ title: string, lessons: LessonDefinition[] }[]} */
 export const LESSON_SECTIONS = [
   { title: "Treble clef", lessons: [
     {
@@ -146,6 +162,7 @@ export const LESSONS = LESSON_SECTIONS.flatMap(({ lessons }) => lessons);
 export const lessonAfter = (lesson) => LESSONS[LESSONS.indexOf(lesson) + 1];
 
 const alters = { "♯": 1, "♭": -1, "♮": 0 };
+/** @param {LessonPrompt} prompt @param {number} fifths @returns {import("./music.js").PracticeItem} */
 function makeItem({ staff, prompt }, fifths) {
   return {
     staff,
@@ -157,6 +174,7 @@ function makeItem({ staff, prompt }, fifths) {
   };
 }
 
+/** @param {LessonGroup} group @param {() => number} rng @returns {LessonPrompt[]} */
 function drawGroup({ count, pool, maxLeap }, rng) {
   if (maxLeap) {
     // Visit every pitch, then add variation between pairs without exceeding the taught leap.
@@ -181,6 +199,7 @@ function drawGroup({ count, pool, maxLeap }, rng) {
   return items;
 }
 
+/** @param {LessonDefinition} lesson */
 export function createLessonRun(lesson, attempts = 0, rng = Math.random) {
   const variant = attempts % (lesson.fifths?.length ?? 1);
   const fifths = lesson.fifths?.[variant] ?? 0;
@@ -191,6 +210,7 @@ export function createLessonRun(lesson, attempts = 0, rng = Math.random) {
   const midis = items.flatMap((item) => item.notes.map(midiOf));
   const low = Math.min(...midis);
   const high = Math.max(...midis);
+  /** @type {Pick<import("./settings.js").Settings, "clef" | "keySignature" | "ledgerLines" | "chords" | "accidentals">} */
   const cfg = {
     clef: lesson.clef ?? "grand",
     keySignature: fifths,
@@ -208,6 +228,7 @@ export function lessonStars(clean) {
 }
 
 const PROGRESS_KEY = "monkeyscore.lessons";
+/** @type {Record<string, LessonProgress>} */
 let progress = {};
 let memoryOnly = false;
 
@@ -221,6 +242,7 @@ export function loadLessonProgress() {
   return progress;
 }
 
+/** @param {LessonDefinition} lesson @param {number} clean */
 export function saveLessonProgress(lesson, clean) {
   const saved = loadLessonProgress();
   const previous = saved[lesson.id];

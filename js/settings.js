@@ -1,16 +1,22 @@
+// @ts-check
 // Settings store: defaults, validation, localStorage persistence, change subscriptions.
 import { THEMES } from "./data/themes.js";
 import { isKeySpec } from "./music.js";
 
 const STORAGE_KEY = "monkeyscore.settings";
-export const PRESENTATION_KEYS = ["memory", "ear"];
+export const PRESENTATION_KEYS = /** @type {const} */ (["memory", "ear"]);
+/** @param {Pick<Settings, "memory" | "memoryFlash">} values */
 export const isFlash = (values) => values.memory && values.memoryFlash;
-export const MODE_VALUE_KEYS = { notes: "notesCount", time: "timeLimit", attack: "attackSpeed" };
-export const modeValue = (cfg) => cfg[MODE_VALUE_KEYS[cfg.mode]] ?? null;
-export const NOTATION_KEYS = ["clef", "keySignature", "accidentals", "ledgerLines", "maxLeap", "chords", "chordStyle", "maxChordNotes", "chordPower"];
+export const MODE_VALUE_KEYS = /** @type {const} */ ({ notes: "notesCount", time: "timeLimit", attack: "attackSpeed" });
+/** @param {Pick<Settings, "mode" | (typeof MODE_VALUE_KEYS)[keyof typeof MODE_VALUE_KEYS]>} cfg */
+export function modeValue(cfg) {
+  const key = cfg.mode === "zen" ? undefined : MODE_VALUE_KEYS[cfg.mode];
+  return key ? cfg[key] ?? null : null;
+}
+export const NOTATION_KEYS = /** @type {const} */ (["clef", "keySignature", "accidentals", "ledgerLines", "maxLeap", "chords", "chordStyle", "maxChordNotes", "chordPower"]);
 
 // Allowed values per setting. The first-listed default lives in DEFAULTS.
-export const OPTIONS = {
+export const OPTIONS = /** @type {const} */ ({
   // test config bar
   mode: ["notes", "time", "attack", "zen"],
   notesCount: [8, 16, 32, 64],
@@ -57,31 +63,56 @@ export const OPTIONS = {
   flipColors: [false, true],
   randomTheme: [false, true],
   fontFamily: ["Roboto Mono", "Lexend Deca", "Fira Code", "Source Code Pro", "Nunito"],
-};
+});
 
 /**
  * Numbers set from the test bar: any whole number in [min, max], plus editable quick picks (presetsKey).
  * `units`: the prompt shows value / units (flash duration: ms shown as seconds); `step`: its stepper's step.
  */
-export const TEST_NUMBERS = {
+export const TEST_NUMBERS = /** @type {const} */ ({
   notesCount: { title: "notes per test", min: 1, max: 999, presetsKey: "notesPresets", presets: OPTIONS.notesCount },
   timeLimit: { title: "seconds per test", min: 5, max: 3600, presetsKey: "timePresets", presets: OPTIONS.timeLimit },
   attackSpeed: { title: "attack starting speed (npm)", min: 1, max: 400, presetsKey: "attackPresets", presets: OPTIONS.attackSpeed },
   memoryBatch: { title: "notes to memorize", min: 1, max: 32, presetsKey: "memoryPresets", presets: OPTIONS.memoryBatch },
   earBatch: { title: "notes heard in a row", min: 2, max: 8, presetsKey: "earPresets", presets: OPTIONS.earBatch },
   flashDuration: { title: "flash preview (seconds)", min: 100, max: 10000, presetsKey: "flashDurationPresets", presets: [500, 1000, 2000, 3000], units: 1000, step: 100 },
-};
-const testNumbers = Object.entries(TEST_NUMBERS);
+});
+/** @typedef {keyof typeof TEST_NUMBERS} TestNumberKey */
+const testNumbers = /** @type {[TestNumberKey, (typeof TEST_NUMBERS)[TestNumberKey]][]} */ (Object.entries(TEST_NUMBERS));
 export const TEST_PRESET_KEYS = testNumbers.map(([, { presetsKey }]) => presetsKey);
 
 /** Colors a custom theme defines (the rest are derived). */
-export const CUSTOM_THEME_KEYS = ["bg", "main", "caret", "sub", "subAlt", "text", "error", "errorExtra"];
-/** "#abc" / "#aabbccdd" -> "#aabbcc" (color inputs and custom themes use 6-digit hex). */
+export const CUSTOM_THEME_KEYS = /** @type {const} */ (["bg", "main", "caret", "sub", "subAlt", "text", "error", "errorExtra"]);
+
+/** @typedef {Record<(typeof CUSTOM_THEME_KEYS)[number], string>} ThemeColors */
+/** @typedef {(typeof TEST_NUMBERS)[TestNumberKey]["presetsKey"]} PresetKey */
+/** @typedef {{ -readonly [K in keyof typeof OPTIONS]: (typeof OPTIONS)[K][number] }} OptionValues */
+/**
+ * Preset lists are finite, while numeric settings can also take validated custom values.
+ * @typedef {Omit<OptionValues, "keySignature" | TestNumberKey> & Record<TestNumberKey, number> & {
+ *   keySignature: import("./music.js").KeySpec, paceCaretNpm: number,
+ *   theme: keyof typeof THEMES | "custom", customTheme: ThemeColors,
+ * } & Record<PresetKey, readonly number[]>} Settings
+ */
+/** @typedef {keyof Settings} SettingKey */
+/** @typedef {{ [K in SettingKey]: [key: K, value: Settings[K]] }[SettingKey]} SettingChange */
+/** @typedef {(...change: SettingChange) => void} SettingsListener */
+/** @typedef {(value: unknown) => boolean} SettingValidator */
+
+/** "#abc" / "#aabbccdd" -> "#aabbcc" (color inputs and custom themes use 6-digit hex).
+ * @param {string} hex
+ */
 const toHex6 = (hex) => (hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join("")}` : hex.slice(0, 7));
+/** @param {ThemeColors} theme */
 export function pickColors(theme) {
-  return Object.fromEntries(CUSTOM_THEME_KEYS.map((k) => [k, toHex6(theme[k])]));
+  return /** @type {ThemeColors} */ (Object.fromEntries(CUSTOM_THEME_KEYS.map((k) => [k, toHex6(theme[k])])));
 }
 
+/** @type {[PresetKey, readonly number[]][]} */
+const presetEntries = testNumbers.map(([, { presetsKey, presets }]) => [presetsKey, presets]);
+const presetDefaults = /** @type {Record<PresetKey, readonly number[]>} */ (Object.fromEntries(presetEntries));
+
+/** @type {Settings} */
 export const DEFAULTS = {
   mode: "notes",
   notesCount: 16,
@@ -114,7 +145,7 @@ export const DEFAULTS = {
   memoryBatch: 4,
   earBatch: 2,
   flashDuration: 1000,
-  ...Object.fromEntries(testNumbers.map(([, { presetsKey, presets }]) => [presetsKey, presets])),
+  ...presetDefaults,
   noteNames: false,
   noteSize: "medium",
   staffLines: 2,
@@ -129,32 +160,58 @@ export const DEFAULTS = {
   theme: "serika_dark",
   customTheme: pickColors(THEMES.serika_dark),
 };
+const settingKeys = /** @type {SettingKey[]} */ (Object.keys(DEFAULTS));
 
 const HEX = /^#[0-9a-f]{6}$/i;
+/** @type {[TestNumberKey | PresetKey, SettingValidator][]} */
 const testNumberValidators = testNumbers.flatMap(([key, { min, max, presetsKey, presets }]) => {
-  const isNumberInRange = (v) => Number.isInteger(v) && v >= min && v <= max;
+  /** @param {unknown} v */
+  const isNumberInRange = (v) => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
   return [
     [key, isNumberInRange],
     [presetsKey, (v) => Array.isArray(v) && v.length === presets.length && v.every(isNumberInRange)],
   ];
 });
+/** @type {Partial<Record<SettingKey, SettingValidator>>} */
 const VALIDATORS = {
   ...Object.fromEntries(testNumberValidators),
-  theme: (v) => v === "custom" || Object.hasOwn(THEMES, v),
+  theme: (v) => typeof v === "string" && (v === "custom" || Object.hasOwn(THEMES, v)),
   keySignature: isKeySpec,
-  paceCaretNpm: (v) => Number.isInteger(v) && v >= 1 && v <= 400,
-  customTheme: (v) => !!v && typeof v === "object" && CUSTOM_THEME_KEYS.every((k) => HEX.test(v[k])),
+  paceCaretNpm: (v) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 400,
+  customTheme: (v) => {
+    if (!v || typeof v !== "object") return false;
+    const colors = /** @type {Record<string, unknown>} */ (v);
+    return CUSTOM_THEME_KEYS.every((k) => typeof colors[k] === "string" && HEX.test(colors[k]));
+  },
 };
-const isValid = (key, value) => (VALIDATORS[key] ? VALIDATORS[key](value) : (OPTIONS[key]?.includes(value) ?? false));
+/** @type {Partial<Record<SettingKey, readonly unknown[]>>} */
+const optionValues = OPTIONS;
 
-/** Test modes available with these settings (flash has no attack mode). */
+/**
+ * @template {SettingKey} K
+ * @param {K} key
+ * @param {unknown} value
+ * @returns {value is Settings[K]}
+ */
+function isValid(key, value) {
+  const validate = VALIDATORS[key];
+  return validate ? validate(value) : (optionValues[key]?.includes(value) ?? false);
+}
+
+/** Test modes available with these settings (flash has no attack mode).
+ * @param {Pick<Settings, "memory" | "memoryFlash">} values
+ */
 export const testModes = (values) => (isFlash(values) ? OPTIONS.mode.filter((mode) => mode !== "attack") : OPTIONS.mode);
 
 function load() {
   const values = { ...DEFAULTS };
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    for (const key in DEFAULTS) if (key in saved && isValid(key, saved[key])) values[key] = saved[key];
+    const saved = /** @type {Record<string, unknown>} */ (JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"));
+    /** @template {SettingKey} K @param {K} key */
+    function restore(key) {
+      if (key in saved && isValid(key, saved[key])) values[key] = saved[key];
+    }
+    settingKeys.forEach(restore);
   } catch {
     // unreadable or blocked storage: fall back to defaults
   }
@@ -162,6 +219,7 @@ function load() {
   return values;
 }
 
+/** @param {Settings} values */
 function save(values) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(values));
@@ -171,11 +229,20 @@ function save(values) {
 }
 
 let values = load();
+/** @type {Set<SettingsListener>} */
 const listeners = new Set();
 let resetting = false;
+/** @type {Set<SettingKey>} */
 const pendingChanges = new Set();
 let publishing = false;
 
+/** @param {SettingKey} key */
+function notifyChange(key) {
+  const change = /** @type {SettingChange} */ ([key, values[key]]);
+  for (const fn of listeners) fn(...change);
+}
+
+/** @param {SettingKey[]} keys */
 function publish(keys) {
   for (const key of keys) pendingChanges.add(key);
   if (publishing) return;
@@ -184,8 +251,7 @@ function publish(keys) {
     // A subscriber can restore a presentation profile before the other changes are delivered.
     for (const key of pendingChanges) {
       pendingChanges.delete(key);
-      const value = values[key];
-      for (const fn of listeners) fn(key, value);
+      notifyChange(key);
     }
   } finally {
     publishing = false;
@@ -194,35 +260,38 @@ function publish(keys) {
 }
 
 export const settings = {
+  /** @template {SettingKey} K @param {K} key */
   get: (key) => values[key],
   all: () => ({ ...values }),
+  /** @template {SettingKey} K @param {K} key @param {Settings[NoInfer<K>]} value */
   set(key, value) {
     if (!isValid(key, value) || values[key] === value) return;
-    if (key === "mode" && !testModes(values).includes(value)) return;
+    if (key === "mode" && !testModes(values).some((mode) => mode === value)) return;
     const before = values;
     values = { ...values, [key]: value };
     // Presentations are mutually exclusive, and flash has no attack mode.
-    if (value === true && PRESENTATION_KEYS.includes(key)) {
+    if (value === true && PRESENTATION_KEYS.some((presentation) => presentation === key)) {
       for (const presentation of PRESENTATION_KEYS) values[presentation] = presentation === key;
     }
     if (isFlash(values) && values.mode === "attack") values.mode = "notes";
     save(values);
     // Announce the key that was set, then any it changed along with it.
-    publish([key, ...Object.keys(values).filter((k) => k !== key && values[k] !== before[k])]);
+    publish([key, ...settingKeys.filter((k) => k !== key && values[k] !== before[k])]);
   },
   reset() {
-    const changed = Object.keys(DEFAULTS).filter((k) => values[k] !== DEFAULTS[k]);
+    const changed = settingKeys.filter((k) => values[k] !== DEFAULTS[k]);
     values = { ...DEFAULTS };
     save(values);
     resetting = true;
     try {
-      for (const key of changed) for (const fn of listeners) fn(key, values[key]);
+      changed.forEach(notifyChange);
     } finally {
       resetting = false;
     }
   },
   /** True while reset() is announcing its changes (so listeners don't react to them one by one). */
   isResetting: () => resetting,
+  /** @param {SettingsListener} fn */
   subscribe(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);

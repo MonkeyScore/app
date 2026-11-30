@@ -16,7 +16,8 @@ node tools/serve.js
 
 then open http://localhost:8173.
 
-Run the test suite with `npm test`.
+Run the test suite with `npm test`. Run `npm ci` and then `npm run typecheck` to check
+the JavaScript modules that opt in with `// @ts-check`.
 
 ## Debug mode
 

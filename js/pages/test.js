@@ -86,7 +86,9 @@ const MIDI_MENU = [
   { pc: 11, name: "B", label: (s) => `clef: ${s.clef === "grand" ? "grand staff" : s.clef}`, run: (s) => settings.set("clef", cycle(["treble", "bass", "grand"], s.clef)) },
 ];
 
-let root, els, test, view, piano, resizeObserver, cleanups;
+let root, els, view, piano, resizeObserver, cleanups;
+/** @type {import("../test-run.js").TestRun | null} */
+let test = null;
 let resultChartObserver;
 let resultsShownAt = 0;
 let menuChange = false; // a settings change made from the MIDI menu keeps the results screen up
@@ -802,6 +804,7 @@ const FLASH_CARET_MS = 140; // allow the staff's 120 ms caret transition to fini
 const FLASH_FADE_MS = 400; // matches the staff's note opacity transition
 const FLASH_RETRY_MS = 450; // the staff's error flash and shake
 
+/** @param {import("../test-run.js").FlashPhase | null} phase */
 function setFlashPause(phase) {
   test.flashPause = phase;
   if (phase) test.engine.pause(performance.now());
@@ -1081,6 +1084,7 @@ const EAR_REVEAL_AFTER = 3; // wrong notes before ear mode shows the note
 const EAR_WRONG_DELAY_MS = 1100; // least pause after a wrong note before the group plays again
 const EAR_ATTACK_NEXT_MS = 750; // attack mode: pause after a right note before the next one plays
 
+/** @param {import("../input.js").PianoInputEvent} ev */
 function onInput(ev) {
   if (ev.type === "control") {
     if (ev.name === "pedal" && !showingResults()) playCurrent();
@@ -1253,6 +1257,7 @@ function renderMidiMenu() {
     ).join("")}</div>`;
 }
 
+/** @param {import("../input.js").NoteInputEvent} ev */
 function onMenuNote(ev) {
   if (ev.source !== "midi" || performance.now() - resultsShownAt < MENU_LOCKOUT_MS) return;
   const entry = midiMenuEntries().find((m) => m.pc === ((ev.midi % 12) + 12) % 12);

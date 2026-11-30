@@ -71,8 +71,11 @@ export const loadPbs = () => read(PBS_KEY, {});
 
 /**
  * Save a finished test; returns { isPb, previousPb }. Attack mode ranks by score, the rest by npm.
- * rank: rankStatus() from levels.js; bests are kept per ranked level, or under "practice".
- * result: { npm, acc, consistency, seconds, notes, fifths, pitches: [[midi, attempts, misses]], score?, peakNpm? }
+ * @param {{ npm: number, acc: number, consistency?: number, seconds?: number, notes?: number,
+ *   fifths?: number, minor?: boolean, harmonic?: boolean, pitches?: [number, number, number][],
+ *   score?: number, peakNpm?: number }} result
+ * @param {import("./settings.js").Settings} cfg
+ * @param {ReturnType<typeof import("./levels.js").rankStatus> | null} [rank]
  */
 export function saveResult(result, cfg, rank = null) {
   const entry = {

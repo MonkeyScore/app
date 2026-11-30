@@ -14,6 +14,11 @@ export const CLEFS = {
   bass: { bottom: 18, glyph: "fClef", glyphAt: 24 }, // G2 bottom line, F3 clef line
 };
 
+/** @typedef {keyof typeof CLEFS} Staff */
+/** @typedef {{ step: number, alter: number, octave: number }} Pitch */
+/** @typedef {{ staff: Staff, notes: Pitch[] }} PracticeItem */
+/** @typedef {number | "random" | "random2" | `random#${number}` | `randomb${number}` | `min:${number}` | `hmin:${number}`} KeySpec */
+
 export const KEYS = [
   { fifths: 0, name: "C" },
   { fifths: 1, name: "G" },
@@ -50,12 +55,16 @@ export const leadingToneStep = (fifths) => (((4 * fifths) % 7) + 7 + 4) % 7;
  *   "random2"       any key with up to 2 sharps or flats
  *   "random#<n>"    up to n sharps (incl. none);  "randomb<n>"  up to n flats (incl. none)
  */
+/** @param {unknown} v @returns {v is KeySpec} */
 export function isKeySpec(v) {
-  if (Number.isInteger(v)) return v >= -7 && v <= 7;
+  if (typeof v === "number") return Number.isInteger(v) && v >= -7 && v <= 7;
   return typeof v === "string" && /^(random|random2|random[#b][1-7]|h?min:-?[0-7])$/.test(v) && !/min:-0$/.test(v);
 }
 
-/** Pick the key for a test: { fifths, minor, harmonic }. Random specs pick major, minor or harmonic minor. */
+/** Pick a key for this test. Random specs pick major, minor or harmonic minor.
+ * @param {KeySpec} spec
+ * @returns {{ fifths: number, minor: boolean, harmonic: boolean }}
+ */
 export function resolveKey(spec, rng = Math.random) {
   if (Number.isInteger(spec)) return { fifths: spec, minor: false, harmonic: false };
   if (spec.startsWith("min:")) return { fifths: Number(spec.slice(4)), minor: true, harmonic: false };
@@ -89,6 +98,7 @@ export function pitchFromMidi(m) {
   const [step, alter] = SHARP_SPELLING[((m % 12) + 12) % 12];
   return { step, alter, octave: Math.floor(m / 12) - 1 };
 }
+/** @param {Pitch} p */
 export const midiOf = (p) => 12 * (p.octave + 1) + STEP_SEMITONES[p.step] + p.alter;
 
 const ALTER_SIGNS = { "-2": "𝄫", "-1": "♭", 0: "", 1: "♯", 2: "𝄪" };
@@ -173,18 +183,20 @@ function randomChord(rng, bottom, hi, size) {
 export const chordSize = (rng, max, power = 1) => Math.min(max, 1 + Math.floor(rng() ** power * max));
 
 /**
- * Generate test items. Each item is { staff, notes: [pitch] } (one note, or a chord).
- * opts: {
- *   clef, fifths, accidentals: "diatonic" | "chromatic", ledgerLines,
- *   maxLeap (diatonic steps between consecutive items on a staff; Infinity for any),
- *   chords, chordStyle: "random" | "triads" | "sevenths" | "both",
- *   maxChordNotes (largest random chord), chordPower (see chordSize),
- *   harmonic (harmonic minor: raise the leading tone of the minor key with this signature),
- *   midiRange ([low, high] MIDI keys notes must stay within, e.g. the keyboard's range; null for any)
- * }
+ * @typedef {Pick<import("./settings.js").Settings, "clef" | "accidentals" | "ledgerLines" | "chords">
+ *   & Partial<Pick<import("./settings.js").Settings, "chordStyle" | "maxChordNotes" | "chordPower">> & {
+ *   fifths: number, maxLeap?: number, harmonic?: boolean, midiRange?: [number, number] | null,
+ * }} GenerationOptions
+ */
+
+/**
+ * Generate prompts with one note or a chord. Leaps are in diatonic steps and the range is in MIDI pitches.
  * Triads and sevenths are built from the key (so they're the key's own chords); a smaller size takes
  * the lowest notes of the shape (e.g. a third or a fifth). They are never chromatically altered;
  * single notes and random chords may be when accidentals are chromatic.
+ * @param {number} count
+ * @param {GenerationOptions} opts
+ * @returns {PracticeItem[]}
  */
 export function generateItems(count, opts, rng = Math.random) {
   const staves = opts.clef === "grand" ? ["treble", "bass"] : [opts.clef];
