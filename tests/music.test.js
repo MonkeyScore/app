@@ -9,6 +9,14 @@ function seeded(seed) {
 }
 const base = { clef: "treble", fifths: 0, accidentals: "diatonic", ledgerLines: 2, chords: false, maxChordNotes: 3 };
 
+test("chromatic alterations keep every note in a chord on a different piano key", () => {
+  const opts = { ...base, accidentals: "chromatic", chords: true, chordStyle: "random", chordPower: 1, maxLeap: 7 };
+  for (const item of generateItems(1000, opts, seeded(1))) {
+    const midis = item.notes.map(midiOf);
+    assert.equal(new Set(midis).size, midis.length, `duplicate MIDI pitches in ${midis.join(", ")}`);
+  }
+});
+
 test("max leap is respected and notes stay in range", () => {
   for (const maxLeap of [1, 2, 4, 7]) {
     const items = generateItems(500, { ...base, maxLeap }, seeded(maxLeap));

@@ -4,10 +4,10 @@ import { settings } from "../settings.js";
 import { keyName, pitchName, pitchFromMidi } from "../music.js";
 import { icon } from "../icons.js";
 import { tipAttr } from "../tooltip.js";
-import { createPiano } from "../piano.js";
+import { renderMissPiano } from "../piano.js";
 import { barChart, heatmap, pointsChart } from "../charts.js";
-import { loadPbs, loadResults, loadStats, notationKey } from "../history.js";
-import { LEVELS } from "../levels.js";
+import { loadPbs, loadResults, loadStats, notationKey, personalBestKey } from "../history.js";
+import { LEVELS, RANKED_LENGTHS } from "../levels.js";
 
 const RANGES = { day: 1, week: 7, month: 30, "3 months": 90, "all time": Infinity };
 const PAGE = 10;
@@ -111,14 +111,10 @@ function summaryCard(stats) {
  */
 function bestsCard() {
   const pbs = loadPbs();
-  const columns = [
-    ["notes", 16, "16 notes"],
-    ["notes", 32, "32 notes"],
-    ["time", 30, "30 seconds"],
-    ["time", 60, "60 seconds"],
-  ];
+  const units = { notes: "notes", time: "seconds" };
+  const columns = Object.entries(RANKED_LENGTHS).flatMap(([mode, lengths]) => lengths.map((value) => [mode, value, `${value} ${units[mode]}`]));
   const cell = (group, mode, value, label) => {
-    const pb = pbs[`${group}|${mode}|${value}`];
+    const pb = pbs[personalBestKey(group, mode, value)];
     const metric = mode === "attack" ? "score" : "npm";
     if (!pb?.[metric]) return `<div class="pb-cell"><div class="pb-label">${label}</div><div class="pb-value">-</div><div class="pb-acc">-</div></div>`;
     return `<div class="pb-cell"${tipAttr(`${pb[metric]} ${metric} · ${pb.acc}% acc · ${formatDate(pb.date)}`)}><div class="pb-label">${label}</div><div class="pb-value">${pb[metric]}</div><div class="pb-acc">${pb.acc}%</div></div>`;
@@ -297,15 +293,8 @@ function drawWeakNotes(results) {
     list.innerHTML = "<span>no note data yet</span>";
     return;
   }
-  const midis = [...agg.keys()];
-  const piano = createPiano(root.querySelector(".weak-piano"), { low: Math.min(...midis) - 1, high: Math.max(...midis) + 1, interactive: false });
-  for (const [midi, a] of agg) {
-    const key = piano.keys.get(midi);
-    if (!key) continue;
-    key.classList.add("tested");
-    key.style.setProperty("--miss", a.misses ? 0.25 + 0.75 * (a.misses / a.attempts) : 0);
-    key.dataset.tip = `${pitchName(pitchFromMidi(midi))}: ${a.misses}/${a.attempts} missed (${round((a.misses / a.attempts) * 100)}%)`;
-  }
+  const pitches = Array.from(agg, ([midi, counts]) => ({ midi, ...counts }));
+  renderMissPiano(root.querySelector(".weak-piano"), pitches, { padding: 1, minTint: 0.25, showPercentage: true });
   const weakest = [...agg.entries()]
     .filter(([, a]) => a.misses && a.attempts >= 3)
     .sort(([, a], [, b]) => b.misses / b.attempts - a.misses / a.attempts)

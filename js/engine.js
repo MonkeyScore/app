@@ -57,15 +57,21 @@ export class TestEngine {
     // A note the MIDI keyboard physically lacks is accepted in any octave.
     const anyOctave = (t) => lenient || (source === "midi" && !!this.opts.isOutsideMidiRange?.(t));
     const a = (this.attempt ??= { hits: new Map(), misses: new Set() });
-    const hit = targets.findIndex((t) => t === midi || (anyOctave(t) && pitchClass(t) === pitchClass(midi)));
+    const exact = targets.indexOf(midi);
+    const choices = targets.flatMap((t, i) => t !== midi && anyOctave(t) && pitchClass(t) === pitchClass(midi) ? [i] : []);
+    if (exact >= 0) choices.unshift(exact);
 
-    out.correct = hit >= 0;
+    out.correct = choices.length > 0;
     // replay: played again after a rewind (a right note there doesn't count toward accuracy)
     this.presses.push({ t: now, midi, correct: out.correct, replay: this.index < this.replayUntil });
-    if (out.correct) a.hits.set(hit, { time: now, midi, sticky: source === "screen" });
-    else a.misses.add(this.#nearestTarget(targets, midi, a, lenient));
-
-    if (out.correct && this.#satisfied(a, targets.length, now, isHeld)) out.resolved = this.#resolve(now);
+    if (!out.correct) {
+      const played = this.#matchChord([...a.hits.values()]);
+      a.misses.add(this.#nearestTarget(targets, midi, played, lenient));
+      return out;
+    }
+    a.hits.set(midi, { time: now, midi, sticky: source === "screen", exact, choices });
+    const active = [...a.hits.values()].filter((h) => h.sticky || isHeld(h.midi) || now - h.time <= this.opts.chordWindow);
+    if (this.#matchChord(active).size === targets.length) out.resolved = this.#resolve(now);
     return out;
   }
 
@@ -118,19 +124,36 @@ export class TestEngine {
     this.attempt = null;
   }
 
-  // A chord is complete when every note is held, was tapped on screen, or landed within the chord window.
-  #satisfied(a, count, now, isHeld) {
-    for (let i = 0; i < count; i++) {
-      const h = a.hits.get(i);
-      if (!h || !(h.sticky || isHeld(h.midi) || now - h.time <= this.opts.chordWindow)) return false;
-    }
-    return true;
+  // Give each MIDI pitch one target. Start with exact matches, then fill from octave fallbacks.
+  #matchChord(hits) {
+    const matched = new Map();
+    for (const h of hits) if (h.exact >= 0) matched.set(h.exact, h);
+
+    const assign = (hit, visited) => {
+      const free = hit.choices.find((i) => !matched.has(i));
+      if (free !== undefined) {
+        matched.set(free, hit);
+        return true;
+      }
+      // Make room only when no eligible target is free. A displaced hit must still have a target.
+      for (const i of hit.choices) {
+        if (visited.has(i)) continue;
+        visited.add(i);
+        if (assign(matched.get(i), visited)) {
+          matched.set(i, hit);
+          return true;
+        }
+      }
+      return false;
+    };
+    for (const h of hits) if (h.exact < 0) assign(h, new Set());
+    return matched;
   }
 
   // A wrong note is charged to the target the player most likely misread: the closest one not yet played.
-  #nearestTarget(targets, midi, a, lenient) {
+  #nearestTarget(targets, midi, matched, lenient) {
     const distance = (t) => (lenient ? Math.min(pitchClass(t - midi), pitchClass(midi - t)) : Math.abs(t - midi));
-    const candidates = targets.map((t, i) => i).filter((i) => !a.hits.has(i));
+    const candidates = targets.map((t, i) => i).filter((i) => !matched.has(i));
     const pool = candidates.length ? candidates : targets.map((t, i) => i);
     return pool.reduce((best, i) => (distance(targets[i]) < distance(targets[best]) ? i : best));
   }

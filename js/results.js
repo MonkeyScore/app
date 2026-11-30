@@ -1,6 +1,8 @@
 // Result statistics and the results screen (big stats, speed chart, missed-notes map).
 import { keyName, pitchName } from "./music.js";
-import { createPiano } from "./piano.js";
+import { renderMissPiano } from "./piano.js";
+import { pointsChart } from "./charts.js";
+import { modeValue } from "./settings.js";
 import { icon } from "./icons.js";
 
 // MonkeyType-style consistency: maps the coefficient of variation to 0..100.
@@ -60,7 +62,7 @@ export function computeResults(engine, cfg, { peakNpm = 0 } = {}) {
 }
 
 const testType = (cfg, fifths, minor, harmonic) => {
-  const value = { notes: cfg.notesCount, time: cfg.timeLimit, attack: cfg.attackSpeed }[cfg.mode];
+  const value = modeValue(cfg);
   const mode = value ? `${cfg.mode} ${value}` : cfg.mode;
   const extras = [cfg.chords && "chords", cfg.accidentals === "chromatic" && "chromatic", cfg.memory && `memory ${cfg.memoryBatch}`, cfg.ear && (cfg.earBatch > 1 ? `ear ${cfg.earBatch}` : "ear")].filter(Boolean);
   if (cfg.flash) extras.push(`flash · ${cfg.flashDuration / 1000}s preview`);
@@ -115,88 +117,35 @@ export function renderResults(container, r, { cfg, fifths, minor = false, harmon
           : "<span>no missed notes</span>"
       }</div>
     </div>`;
-  renderMissMap(container.querySelector(".miss-piano"), r.pitches);
+  renderMissPiano(container.querySelector(".miss-piano"), r.pitches);
   const chart = container.querySelector(".chart");
   const observer = new ResizeObserver(() => renderChart(chart, r.series));
   observer.observe(chart);
   return observer;
 }
 
-function renderMissMap(el, pitches) {
-  if (!pitches.length) return;
-  const midis = pitches.map((p) => p.midi);
-  const piano = createPiano(el, { low: Math.min(...midis) - 2, high: Math.max(...midis) + 2, interactive: false });
-  for (const p of pitches) {
-    const key = piano.keys.get(p.midi);
-    if (!key) continue;
-    key.classList.add("tested");
-    key.style.setProperty("--miss", p.misses ? 0.3 + 0.7 * (p.misses / p.attempts) : 0);
-    key.dataset.tip = `${pitchName(p.pitch)}: ${p.misses}/${p.attempts} missed`;
-  }
-}
-
-/** Smallest "nice" axis max (4 ticks of 1, 2, 2.5 or 5 x 10^k) at or above v. */
-const niceMax = (v) => {
-  const raw = Math.max(v, 4) / 4;
-  const pow = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw);
-  return step * 4;
-};
-
 function renderChart(el, series) {
-  const width = el.clientWidth;
   const height = el.clientHeight;
   const pad = { left: 36, right: 18, top: 8, bottom: 22 };
-  const w = width - pad.left - pad.right;
-  const h = height - pad.top - pad.bottom;
-  const yMax = niceMax(Math.max(...series.map((d) => d.npm)));
-  const n = series.length;
-  const x = (i) => pad.left + (n === 1 ? w / 2 : (i / (n - 1)) * w);
-  const y = (v) => pad.top + h - (v / yMax) * h;
-  const path = (key) => series.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(d[key]).toFixed(1)}`).join("");
-
-  const yFractions = h < 64 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
-  const yTicks = yFractions.map((f) => f * yMax);
-  const tickCount = Math.max(1, Math.min(n, 10, Math.floor(w / 40)));
-  const xTicks = Array.from({ length: tickCount }, (_, i) => Math.round(((i + 1) * n) / tickCount) - 1);
-
-  el.innerHTML = `
-    <svg width="${width}" height="${height}" role="img" aria-label="notes per minute over time">
-      ${yTicks.map((v) => `<line class="grid" x1="${pad.left}" x2="${width - pad.right}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${pad.left - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`).join("")}
-      ${xTicks.map((i) => `<text class="axis" x="${x(i)}" y="${height - 4}" text-anchor="middle">${series[i].second}</text>`).join("")}
-      <path class="series main" d="${path("npm")}"/>
-      ${n === 1 ? `<circle class="dot main" cx="${x(0)}" cy="${y(series[0].npm)}" r="4"/>` : ""}
-      ${series
-        .map((d, i) => (d.errors ? `<path class="error-mark" d="M${x(i) - 4} ${y(d.npm) - 4}l8 8m0-8l-8 8"/>` : ""))
-        .join("")}
-      <g class="hover" style="display:none">
-        <line class="crosshair" y1="${pad.top}" y2="${pad.top + h}"/>
-        <circle class="dot main" r="4"/>
-      </g>
-      <rect class="hit" x="${pad.left}" y="0" width="${w}" height="${height}" fill="transparent"/>
-    </svg>
-    <div class="chart-tooltip" hidden></div>`;
-
-  const svg = el.querySelector("svg");
-  const hover = svg.querySelector(".hover");
-  const tooltip = el.querySelector(".chart-tooltip");
-  svg.querySelector(".hit").addEventListener("mousemove", (e) => {
-    const box = svg.getBoundingClientRect();
-    const i = n === 1 ? 0 : Math.max(0, Math.min(n - 1, Math.round(((e.clientX - box.left - pad.left) / w) * (n - 1))));
-    const d = series[i];
-    hover.style.display = "";
-    hover.querySelector(".crosshair").setAttribute("x1", x(i));
-    hover.querySelector(".crosshair").setAttribute("x2", x(i));
-    const dot = hover.querySelector(".dot");
-    dot.setAttribute("cx", x(i));
-    dot.setAttribute("cy", y(d.npm));
-    tooltip.hidden = false;
-    tooltip.innerHTML = `<b>${d.second}s</b><span><i class="swatch line main"></i>npm ${Math.round(d.npm)}</span><span><i class="swatch cross"></i>wrong notes ${d.errors}</span>`;
-    const left = Math.min(x(i) + 12, width - tooltip.offsetWidth - 4);
-    tooltip.style.left = `${left < x(i) ? x(i) - tooltip.offsetWidth - 12 : left}px`;
+  const plotWidth = (el.clientWidth || 600) - pad.left - pad.right;
+  const tickCount = Math.max(1, Math.min(series.length, 10, Math.floor(plotWidth / 40)));
+  const xLabels = Array.from({ length: tickCount }, (_, i) => {
+    const index = Math.round(((i + 1) * series.length) / tickCount) - 1;
+    return [index, series[index].second];
   });
-  svg.querySelector(".hit").addEventListener("mouseleave", () => {
-    hover.style.display = "none";
-    tooltip.hidden = true;
+  pointsChart(el, {
+    points: series.map(({ npm, second, errors }) => ({
+      y: npm, errors,
+      tip: `<b>${second}s</b><span><i class="swatch line main"></i>npm ${Math.round(npm)}</span><span><i class="swatch cross"></i>wrong notes ${errors}</span>`,
+    })),
+    lines: [{ values: series.map((point) => point.npm), cls: "main" }],
+    height, pad, xLabels, ySteps: height - pad.top - pad.bottom < 64 ? 2 : 4,
+    ariaLabel: "notes per minute over time",
+    hoverRadius: 4,
+    mark({ errors }, x, y) {
+      const dot = series.length === 1 ? `<circle class="dot main" cx="${x}" cy="${y}" r="4"/>` : "";
+      const cross = errors ? `<path class="error-mark" d="M${x - 4} ${y - 4}l8 8m0-8l-8 8"/>` : "";
+      return dot + cross;
+    },
   });
 }

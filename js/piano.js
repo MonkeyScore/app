@@ -1,4 +1,6 @@
 // Piano keyboard component, used as the on-screen input and as the results miss map.
+import { pitchFromMidi, pitchName } from "./music.js";
+
 const BLACK = new Set([1, 3, 6, 8, 10]);
 export const isBlack = (midi) => BLACK.has(((midi % 12) + 12) % 12);
 
@@ -86,4 +88,18 @@ export function createPiano(container, opts) {
       el.remove();
     },
   };
+}
+
+/** Paint each tested piano key by its miss rate. Use the original spelling when available. */
+export function renderMissPiano(container, pitches, { padding = 2, minTint = 0.3, showPercentage = false } = {}) {
+  if (!pitches.length) return;
+  const midis = pitches.map((p) => p.midi);
+  const { keys } = createPiano(container, { low: Math.min(...midis) - padding, high: Math.max(...midis) + padding, interactive: false });
+  for (const { midi, pitch, attempts, misses } of pitches) {
+    const key = keys.get(midi);
+    const rate = attempts ? misses / attempts : 0;
+    key.classList.add("tested");
+    key.style.setProperty("--miss", rate ? minTint + (1 - minTint) * rate : 0);
+    key.dataset.tip = `${pitchName(pitch ?? pitchFromMidi(midi))}: ${misses}/${attempts} missed${showPercentage ? ` (${Math.round(rate * 100)}%)` : ""}`;
+  }
 }

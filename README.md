@@ -16,6 +16,8 @@ node tools/serve.js
 
 then open http://localhost:8173.
 
+Run the test suite with `npm test`.
+
 ## Debug mode
 
 Open the page with `?debug` (or run "toggle debug mode" from the command palette) to get cheat keys on

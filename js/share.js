@@ -1,11 +1,11 @@
 // Share settings as a link: chosen groups of settings go into the URL (?s=...), and opening such a
 // link applies them (then removes them from the address bar).
-import { DEFAULTS, PRESENTATION_KEYS, TEST_NUMBERS, TEST_PRESET_KEYS, settings } from "./settings.js";
+import { DEFAULTS, NOTATION_KEYS, PRESENTATION_KEYS, TEST_NUMBERS, TEST_PRESET_KEYS, settings } from "./settings.js";
 
 /** Groups offered in the share dialog: the settings that make a test easier or harder (not input, sound or looks). */
 export const SHARE_GROUPS = [
   { id: "test", title: "test", text: "mode, length, presentation, batches and quick picks", keys: ["mode", ...PRESENTATION_KEYS, "memoryFlash", ...Object.keys(TEST_NUMBERS), ...TEST_PRESET_KEYS] },
-  { id: "notation", title: "notation", text: "clef, key, accidentals, leaps, ledger lines, chords", keys: ["clef", "keySignature", "accidentals", "ledgerLines", "maxLeap", "chords", "chordStyle", "maxChordNotes", "chordPower"] },
+  { id: "notation", title: "notation", text: "clef, key, accidentals, leaps, ledger lines, chords", keys: NOTATION_KEYS },
 ];
 
 const PARAM = "s";

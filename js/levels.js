@@ -1,7 +1,7 @@
 // Ranked difficulty levels: fixed notation settings everyone can compete on (locally for now).
 // A test is ranked when its settings match a level, its length is a ranked length, notes are read
 // in the default presentation, and no hints were used. Anything else is "practice".
-import { PRESENTATION_KEYS, settings } from "./settings.js";
+import { modeValue, PRESENTATION_KEYS, settings } from "./settings.js";
 import { presentationOf, setPresentation } from "./profiles.js";
 
 export const LEVELS = [
@@ -29,6 +29,7 @@ export const LEVELS = [
 
 /** Test lengths that count for ranking. */
 export const RANKED_LENGTHS = { notes: [16, 32], time: [30, 60] };
+const rankedLengthLabel = Object.entries(RANKED_LENGTHS).map(([mode, lengths]) => `${mode} ${lengths.join("/")}`).join(", ");
 
 /** The level whose notation settings match cfg exactly, or null. */
 export function matchingLevel(cfg) {
@@ -39,8 +40,7 @@ export function matchingLevel(cfg) {
 export function rankStatus(cfg, { hints = false } = {}) {
   const level = matchingLevel(cfg);
   if (!level) return { level: null, ranked: false, reason: "custom settings" };
-  const lengthKey = { notes: "notesCount", time: "timeLimit" }[cfg.mode];
-  if (!lengthKey || !RANKED_LENGTHS[cfg.mode].includes(cfg[lengthKey])) return { level, ranked: false, reason: "ranked lengths: notes 16/32, time 30/60" };
+  if (!RANKED_LENGTHS[cfg.mode]?.includes(modeValue(cfg))) return { level, ranked: false, reason: `ranked lengths: ${rankedLengthLabel}` };
   const presentation = presentationOf(cfg);
   if (presentation !== "default") return { level, ranked: false, reason: `${presentation} isn't ranked` };
   if (hints) return { level, ranked: false, reason: "key-light hints are on" };

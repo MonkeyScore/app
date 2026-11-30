@@ -5,6 +5,9 @@ import { isKeySpec } from "./music.js";
 const STORAGE_KEY = "monkeyscore.settings";
 export const PRESENTATION_KEYS = ["memory", "ear"];
 export const isFlash = (values) => values.memory && values.memoryFlash;
+export const MODE_VALUE_KEYS = { notes: "notesCount", time: "timeLimit", attack: "attackSpeed" };
+export const modeValue = (cfg) => cfg[MODE_VALUE_KEYS[cfg.mode]] ?? null;
+export const NOTATION_KEYS = ["clef", "keySignature", "accidentals", "ledgerLines", "maxLeap", "chords", "chordStyle", "maxChordNotes", "chordPower"];
 
 // Allowed values per setting. The first-listed default lives in DEFAULTS.
 export const OPTIONS = {
@@ -170,6 +173,25 @@ function save(values) {
 let values = load();
 const listeners = new Set();
 let resetting = false;
+const pendingChanges = new Set();
+let publishing = false;
+
+function publish(keys) {
+  for (const key of keys) pendingChanges.add(key);
+  if (publishing) return;
+  publishing = true;
+  try {
+    // A subscriber can restore a presentation profile before the other changes are delivered.
+    for (const key of pendingChanges) {
+      pendingChanges.delete(key);
+      const value = values[key];
+      for (const fn of listeners) fn(key, value);
+    }
+  } finally {
+    publishing = false;
+    pendingChanges.clear();
+  }
+}
 
 export const settings = {
   get: (key) => values[key],
@@ -186,8 +208,7 @@ export const settings = {
     if (isFlash(values) && values.mode === "attack") values.mode = "notes";
     save(values);
     // Announce the key that was set, then any it changed along with it.
-    const changed = [key, ...Object.keys(values).filter((k) => k !== key && values[k] !== before[k])].map((k) => [k, values[k]]);
-    for (const [k, v] of changed) for (const fn of listeners) fn(k, v);
+    publish([key, ...Object.keys(values).filter((k) => k !== key && values[k] !== before[k])]);
   },
   reset() {
     const changed = Object.keys(DEFAULTS).filter((k) => values[k] !== DEFAULTS[k]);

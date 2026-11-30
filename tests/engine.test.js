@@ -82,6 +82,24 @@ test("ignore octave for keyboard only", () => {
   assert.equal(e.index, 1);
 });
 
+test("an octave chord assigns both exact pitches in either order", () => {
+  for (const order of [[60, 72], [72, 60]]) {
+    const e = make([{ notes: [C4, P(0, 5)] }], { ignoreOctave: "keyboard" });
+    assert.equal(e.noteOn(order[0], "keyboard", 0, notHeld).resolved, false);
+    assert.equal(e.noteOn(order[0], "keyboard", 10, notHeld).resolved, false);
+    assert.equal(e.noteOn(order[1], "keyboard", 20, notHeld).resolved, true);
+  }
+});
+
+test("a flexible octave fallback moves aside for a note with fewer choices", () => {
+  const e = make([{ notes: [P(0, 3), C4, P(0, 5)] }], {
+    ignoreOctave: "keyboard", isOutsideMidiRange: (midi) => midi === 60,
+  });
+  e.noteOn(84, "keyboard", 0, notHeld); // can match any C
+  e.noteOn(96, "midi", 10, notHeld); // can only stand in for C4
+  assert.equal(e.noteOn(48, "midi", 20, notHeld).resolved, true);
+});
+
 test("notes outside the MIDI keyboard's range are accepted in any octave", () => {
   const C6 = P(0, 6);
   const isOutsideMidiRange = (m) => m < 48 || m > 72; // 25 keys, C3–C5

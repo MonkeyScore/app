@@ -140,3 +140,23 @@ test("settings changed along with another one are announced too", () => {
   assert.deepEqual(seen, [["memoryFlash", true], ["mode", "notes"]]);
   settings.reset();
 });
+
+test("switching from Attack to Flash Memory keeps the restored mode", () => {
+  settings.reset();
+  presentation("memory");
+  settings.set("memoryFlash", true);
+  settings.set("mode", "time");
+  presentation("default");
+  settings.set("mode", "attack");
+
+  const seen = [];
+  const unsubscribe = settings.subscribe((key, value) => { if (key === "mode") seen.push(value); });
+  presentation("memory");
+  unsubscribe();
+  assert.deepEqual(seen, ["time"]);
+  presentation("default");
+  assert.equal(settings.get("mode"), "attack");
+  presentation("memory");
+  assert.equal(settings.get("mode"), "time");
+  settings.reset();
+});

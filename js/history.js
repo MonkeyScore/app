@@ -1,5 +1,5 @@
 // Local result history, activity counters and personal bests (localStorage only; no backend).
-import { isFlash } from "./settings.js";
+import { isFlash, modeValue } from "./settings.js";
 
 const RESULTS_KEY = "monkeyscore.results";
 // Personal bests per ranked level (or "practice") + mode + length.
@@ -23,22 +23,23 @@ function write(key, value) {
   }
 }
 
-export const modeValue = (cfg) => ({ notes: cfg.notesCount, time: cfg.timeLimit, attack: cfg.attackSpeed })[cfg.mode] ?? null;
-
 /** What's being practised, apart from the test length: used for the stats page's "current settings" filter. */
 export function notationKey(cfg) {
-  const style = cfg.chordStyle === "random" ? `chords${cfg.maxChordNotes}` : cfg.chordStyle;
-  const chords = cfg.chords ? `${style}^${cfg.chordPower ?? 1}` : "single";
+  const chords = cfg.chords ? `${cfg.chordStyle}:${cfg.maxChordNotes}^${cfg.chordPower ?? 1}` : "single";
   const ear = cfg.ear && `ear${cfg.earBatch ?? 1}`;
   const memory = isFlash(cfg) ? `flash${cfg.memoryBatch}@${cfg.flashDuration}ms` : cfg.memory && `memory${cfg.memoryBatch ?? ""}`;
-  return [cfg.clef, cfg.accidentals, `ledger${cfg.ledgerLines}`, chords, memory, ear].filter(Boolean).join("|");
+  // Older entries lack the configured key and leap. Keep them in all-history views and use
+  // versioned keys for comparisons that require the exact settings.
+  return ["v2", cfg.clef, `key:${cfg.keySignature}`, cfg.accidentals, `ledger${cfg.ledgerLines}`, `leap:${cfg.maxLeap}`, chords, memory, ear]
+    .filter(Boolean).join("|");
 }
 
 /** A test configuration: mode, length and notation (used for pace-caret averages and the stats filter). */
 export const configKey = (cfg) => [cfg.mode, modeValue(cfg) ?? "", notationKey(cfg)].join("|");
 
 /** Where a result's personal best is kept: its ranked level, or "practice" for everything else. */
-export const bestKey = (cfg, rank) => [rank?.ranked ? rank.level.id : "practice", cfg.mode, modeValue(cfg) ?? ""].join("|");
+export const personalBestKey = (group, mode, value) => [group, mode, value ?? ""].join("|");
+export const bestKey = (cfg, rank) => personalBestKey(rank?.ranked ? rank.level.id : "practice", cfg.mode, modeValue(cfg));
 
 // ---- activity counters ----
 

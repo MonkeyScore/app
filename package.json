@@ -2,5 +2,8 @@
   "name": "monkeyscore",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --test tests"
+  },
   "license": "GPL-3.0-only"
 }

@@ -230,12 +230,21 @@ export function generateItems(count, opts, rng = Math.random) {
     const notes = ds.map((d) => {
       const p = pitchFromDiatonic(d);
       p.alter = keyAlterOf(p.step);
-      if (alterable && opts.accidentals === "chromatic" && rng() < 0.2) {
-        const altered = { ...p, alter: p.alter !== 0 ? 0 : rng() < 0.5 ? 1 : -1 };
-        if (playable(altered)) return altered; // (an accidental mustn't push the note off the keyboard)
-      }
       return p;
     });
+    if (alterable && opts.accidentals === "chromatic") {
+      const used = new Set(notes.map(midiOf));
+      for (const [j, p] of notes.entries()) {
+        if (rng() >= 0.2) continue;
+        const altered = { ...p, alter: p.alter !== 0 ? 0 : rng() < 0.5 ? 1 : -1 };
+        const midi = midiOf(altered);
+        if (playable(altered) && !used.has(midi)) {
+          used.delete(midiOf(p));
+          used.add(midi);
+          notes[j] = altered;
+        }
+      }
+    }
     items.push({ staff, notes });
     lastBottom[staff] = ds[0];
   }

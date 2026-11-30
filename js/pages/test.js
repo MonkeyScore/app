@@ -1,20 +1,20 @@
 // Test page: config bar, staff lines with caret, input handling, live counter, results.
-import { OPTIONS, TEST_NUMBERS, TEST_PRESET_KEYS, isFlash, settings, testModes } from "../settings.js";
+import { MODE_VALUE_KEYS, OPTIONS, TEST_NUMBERS, TEST_PRESET_KEYS, settings, testModes } from "../settings.js";
 import { presentationOf, setPresentation } from "../profiles.js";
-import { generateItems, keyName, midiOf, pitchFromDiatonic, resolveKey, staffRange } from "../music.js";
+import { keyName, midiOf, pitchFromDiatonic, staffRange } from "../music.js";
 import { keyMenuItems } from "../key-menu.js";
-import { fitStaffSpace, lineCapacity, renderStaff } from "../staff.js";
+import { renderAttackStaff } from "../attack-staff.js";
+import { createPagedStaff, LINE_END_MS, LINE_HOLD_MS } from "../test-staff.js";
+import { groupRange, groupSize, groupStart, startsGroup } from "../test-groups.js";
+import { ATTACK_LIVES, createTestRun, hintsUsed } from "../test-run.js";
 import { icon } from "../icons.js";
 import { input } from "../input.js";
 import { keyboardInput } from "../keyboard-input.js";
 import { keyLights, midiStatus, onMidiChange } from "../midi.js";
-import { midiRange } from "../midi-range.js";
 import { createPiano } from "../piano.js";
-import { TestEngine } from "../engine.js";
-import { computeResults, renderResults } from "../results.js";
-import { bestKey, configKey, loadPbs, loadResults, recordPlayTime, recordTestStart, saveResult } from "../history.js";
+import { renderResults } from "../results.js";
 import { applyLevel, LEVELS, matchingLevel, rankStatus, restoreCustom } from "../levels.js";
-import { LESSON_LENGTH, LESSONS, continueLesson, createLessonRun, lessonAfter, loadLessonProgress, saveLessonProgress } from "../lessons.js";
+import { LESSONS, continueLesson, lessonAfter, loadLessonProgress } from "../lessons.js";
 import { drawLessonExample, renderLessonCatalog, renderLessonIntro, renderLessonResult } from "../lesson-ui.js";
 import { tipAttr } from "../tooltip.js";
 import { notify } from "../notify.js";
@@ -28,11 +28,9 @@ import { debug } from "../debug.js";
 const STAFF_SPACE = { small: 10, medium: 14, large: 18, xl: 22 }; // px at the base font size (16px)
 /** Staff space in px: grows with the page's font size, which grows on big screens (style.css). */
 const staffSpaceOf = (size) => (STAFF_SPACE[size] * parseFloat(getComputedStyle(document.documentElement).fontSize)) / 16;
-const MODE_VALUES = { notes: "notesCount", time: "timeLimit", attack: "attackSpeed" };
 const quickPicks = (s, key) => [...new Set(s[TEST_NUMBERS[key].presetsKey])].sort((a, b) => a - b);
 // Attack mode: speed rises by this many notes per minute, every minute; three misses end the run.
 const ATTACK_RAMP_NPM_PER_MIN = 20;
-const ATTACK_LIVES = 3;
 // After a miss: notes spring back this many slots from the line, then speed recovers gradually.
 const ATTACK_BACKOFF_SLOTS = 4;
 const ATTACK_SPRING_MS = 700;
@@ -79,22 +77,22 @@ const MIDI_MENU = [
   {
     pc: 9,
     name: "A",
-    label: (s) => (MODE_VALUES[s.mode] ? `length: ${s[MODE_VALUES[s.mode]]}` : "length: -"),
+    label: (s) => (MODE_VALUE_KEYS[s.mode] ? `length: ${s[MODE_VALUE_KEYS[s.mode]]}` : "length: -"),
     run: (s) => {
-      const key = MODE_VALUES[s.mode];
+      const key = MODE_VALUE_KEYS[s.mode];
       if (key) settings.set(key, cycle(quickPicks(s, key), s[key]));
     },
   },
   { pc: 11, name: "B", label: (s) => `clef: ${s.clef === "grand" ? "grand staff" : s.clef}`, run: (s) => settings.set("clef", cycle(["treble", "bass", "grand"], s.clef)) },
 ];
 
-let root, els, test, view, piano, resizeObserver, cleanups, ticker, earTimer;
+let root, els, test, view, piano, resizeObserver, cleanups;
 let resultChartObserver;
-let flashFrame, flashTimer;
 let resultsShownAt = 0;
 let menuChange = false; // a settings change made from the MIDI menu keeps the results screen up
 let activeLesson = null;
 const COMPACT_PIANO = matchMedia("(max-width: 540px)");
+const SHORT_SCREEN = matchMedia("(max-height: 500px)");
 
 export function mount(container) {
   root = document.createElement("div");
@@ -213,8 +211,7 @@ export function mount(container) {
 export function unmount() {
   keyLights.clear();
   closeMenu();
-  recordAbandoned();
-  stopTimers();
+  disposeRun();
   exitFocusMode();
   document.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("monkeyscore:restart", restart);
@@ -427,7 +424,7 @@ function renderConfig() {
   groups.length = 0;
   const modes = testModes(s);
   groups.push({ id: "modes", html: MODES.map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode, !modes.includes(mode))).join("") });
-  const valueKey = MODE_VALUES[s.mode];
+  const valueKey = MODE_VALUE_KEYS[s.mode];
   if (valueKey) groups.push(labeledPick(valueKey, MODE_ICONS[s.mode], TEST_NUMBERS[valueKey].title));
   syncGroups(els.configMode, groups);
   markConfigWrap();
@@ -625,31 +622,10 @@ function renderHint() {
 
 // ---- sound: ear mode and replay ----
 
-let earSequence = []; // timers of a sequence being played
-
-/** Grouped notes tests round to the nearest multiple of the group size (at least one group). */
-const wholeGroups = (count, group) => (group > 1 ? Math.max(group, Math.round(count / group) * group) : count);
-
-/** Notes per group: memory batch or ear group (0 otherwise). */
-const groupSize = (cfg) => (cfg.ear ? cfg.earBatch : cfg.memory ? cfg.memoryBatch : 0);
-/** Divider lines (when on): between groups in memory and ear mode, else every 4 notes. */
-const dividerEvery = (s, cfg) => (s.barLines ? groupSize(cfg) || s.barLines : 0);
-
-/** Ear mode: whether unplayed item k is hidden: all but each group's first note (a known pitch to hear the rest against). */
-const earHides = (k) => k % test.cfg.earBatch !== 0;
-
-/** Items heard together in ear mode: the batch (of ear batch size) holding `index`. */
-function earBatchRange(index) {
-  const n = test.cfg.earBatch;
-  const start = Math.floor(index / n) * n;
-  return [start, Math.min(start + n, test.engine.items.length)];
-}
-
 /** Stop a sequence being played (and one about to start): the player has started answering. */
 function stopEarPlayback() {
-  clearTimeout(earTimer);
-  earSequence.forEach(clearTimeout);
-  earSequence = [];
+  test.timers.cancel("ear-start");
+  test.earSequence.clear();
 }
 
 /**
@@ -695,11 +671,10 @@ function earNextDelay() {
  */
 let earTempoTest = false;
 const earTempoLog = []; // { batch, beat, answer, group, wait, auto } in ms
-let earTempoPending = null; // { index, done, auto, gap } while waiting for you to ask
 
 function toggleEarTempoTest() {
   earTempoTest = !earTempoTest;
-  earTempoPending = null;
+  if (test) test.earTempoPending = null;
   notify(`ear tempo test ${earTempoTest ? "on: space, pedal or replay plays the next group" : "off"}`, { duration: 2500 });
   renderHint();
 }
@@ -743,7 +718,7 @@ const earTempoText = () => {
 /** A group was finished: wait for the player to ask for the next one (tempo test). */
 function holdEarForTest() {
   const done = performance.now();
-  earTempoPending = {
+  test.earTempoPending = {
     index: test.engine.index,
     done,
     auto: earNextDelay(),
@@ -756,8 +731,8 @@ function holdEarForTest() {
 
 /** The player asked for the next group: log how long they waited. */
 function logEarWait() {
-  const p = earTempoPending;
-  earTempoPending = null;
+  const p = test.earTempoPending;
+  test.earTempoPending = null;
   if (!p || p.index !== test.engine.index) return;
   const { index, done, ...rest } = p;
   const entry = { ...rest, wait: Math.round(performance.now() - done), auto: Math.round(p.auto), beat: Math.round(p.beat), group: Math.round(p.group) };
@@ -768,20 +743,17 @@ function logEarWait() {
 
 /** Play items [a, b) one after another, each for a moment; each note pulses on the staff as it sounds. */
 function playSequence(a, b) {
-  earSequence.forEach(clearTimeout);
+  stopEarPlayback();
   audio.unlock();
   const { items } = test.engine;
   const beat = earBeat();
-  earSequence = [];
   test.earPlayStart = performance.now(); // (the bar the next group counts from)
   test.earPlayEnd = test.earPlayStart + (b - a - 1) * beat;
   for (let i = a; i < b; i++) {
-    earSequence.push(
-      setTimeout(() => {
-        audio.play(items[i].notes.map(midiOf), 0.9);
-        view?.pulse(i);
-      }, (i - a) * beat),
-    );
+    test.earSequence.timeout(i, () => {
+      audio.play(items[i].notes.map(midiOf), 0.9);
+      view?.pulse(i);
+    }, (i - a) * beat);
   }
 }
 
@@ -795,8 +767,8 @@ function playCurrent() {
   const item = engine?.items[engine.index];
   if (!item || engine.state === "done") return false;
   if (test.cfg.ear && test.cfg.earBatch > 1) {
-    if (earTempoPending) logEarWait();
-    playSequence(...earBatchRange(engine.index));
+    if (test.earTempoPending) logEarWait();
+    playSequence(...groupRange(engine.index, test.cfg, engine.items.length));
     return true;
   }
   audio.unlock();
@@ -809,28 +781,15 @@ function playCurrent() {
  * or just the current note ("current", e.g. after a miss in attack mode).
  */
 function scheduleEarPlay(delay, what = "batch") {
-  clearTimeout(earTimer);
   if (!test?.cfg.ear) return;
+  test.timers.cancel("ear-start");
   const engine = test.engine;
-  if (what === "batch" && engine.index !== earBatchRange(engine.index)[0]) return; // mid-batch: keep going from memory
-  earTimer = setTimeout(() => {
+  if (what === "batch" && !startsGroup(engine.index, test.cfg)) return; // mid-batch: keep going from memory
+  test.timers.timeout("ear-start", () => {
     if (what === "current") {
       if (engine.items[engine.index]) playSequence(engine.index, engine.index + 1);
     } else playCurrent();
   }, delay);
-}
-
-// ---- test lifecycle ----
-
-function stopTimers() {
-  clearInterval(ticker);
-  clearTimeout(earTimer);
-  clearTimeout(flashTimer);
-  cancelAnimationFrame(flashFrame);
-  earSequence.forEach(clearTimeout);
-  if (test?.attack) cancelAnimationFrame(test.attack.raf);
-  if (test) cancelAnimationFrame(test.paceRaf);
-  ticker = earTimer = null;
 }
 
 // ---- memory flash ----
@@ -839,8 +798,6 @@ function stopTimers() {
 // input waits (test.flashPause) while the finished batch holds ("advance"), fades out ("fade-out") and the
 // caret goes back ("return"), then the next batch fades in ("enter"); "retry" waits out a wrong note's
 // shake before the batch shows again. The clock stops while input waits.
-const FLASH_LEAVING = ["advance", "fade-out", "return"]; // the finished batch is still on the staff
-const FLASH_FADED = ["fade-out", "return", "enter"];
 const FLASH_CARET_MS = 140; // allow the staff's 120 ms caret transition to finish
 const FLASH_FADE_MS = 400; // matches the staff's note opacity transition
 const FLASH_RETRY_MS = 450; // the staff's error flash and shake
@@ -853,45 +810,42 @@ function setFlashPause(phase) {
 
 // Start the timer after the batch has had a frame to paint.
 function flashBatch(fadeIn = false) {
-  clearTimeout(flashTimer);
-  cancelAnimationFrame(flashFrame);
+  test.timers.cancel("flash");
+  test.timers.cancel("flash-frame");
   setFlashPause(fadeIn ? "enter" : null);
   test.flashPreview = true;
   draw();
-  flashFrame = requestAnimationFrame(() => {
-    flashFrame = requestAnimationFrame(() => {
+  test.timers.frame("flash-frame", () => {
+    test.timers.frame("flash-frame", () => {
       setFlashPause(null);
       if (fadeIn) els.staff.querySelector("svg.staff")?.classList.remove("flash-faded");
-      flashTimer = setTimeout(hideFlashNotes, test.cfg.flashDuration + (fadeIn ? FLASH_FADE_MS : 0));
+      test.timers.timeout("flash", hideFlashNotes, test.cfg.flashDuration + (fadeIn ? FLASH_FADE_MS : 0));
     });
   });
 }
 
 function advanceFlashBatch() {
   setFlashPause("advance");
-  flashTimer = setTimeout(() => {
+  test.timers.timeout("flash", () => {
     setFlashPause("fade-out");
     els.staff.querySelector("svg.staff")?.classList.add("flash-faded");
-    flashTimer = setTimeout(() => {
+    test.timers.timeout("flash", () => {
       if (test.engine.state === "done") return showResults();
       setFlashPause("return");
       view?.resetFlashCaret();
-      flashTimer = setTimeout(() => flashBatch(true), FLASH_CARET_MS);
+      test.timers.timeout("flash", () => flashBatch(true), FLASH_CARET_MS);
     }, FLASH_FADE_MS);
   }, LINE_HOLD_MS);
 }
 
 function hideFlashNotes() {
-  cancelAnimationFrame(flashFrame);
-  clearTimeout(flashTimer);
+  test.timers.cancel("flash-frame");
+  test.timers.cancel("flash");
   test.flashPreview = false;
   els.staff.querySelector("svg.staff")?.classList.add("flash-answer");
 }
 
 // ---- key lights ----
-
-/** Hints make a test practice, not ranked: lights on the current note, or any mistake light shown. */
-const hintsUsed = () => test.cfg.keyLights === "current" || !!test.hinted;
 
 /** Light the current note's keys ("current"), or only after a wrong note on it ("mistake"). */
 function updateLights() {
@@ -905,22 +859,12 @@ function updateLights() {
 
 // ---- pace caret ----
 
-/** Target speed (npm) for the pace caret, or null: custom, best, or average of the last 10 runs with these settings. */
-function paceFor(cfg) {
-  if (cfg.mode === "attack" || cfg.paceCaret === "off") return null;
-  if (cfg.paceCaret === "custom") return cfg.paceCaretNpm;
-  const key = configKey(cfg);
-  if (cfg.paceCaret === "pb") return loadPbs()[bestKey(cfg, rankStatus(cfg))]?.npm ?? null;
-  const recent = loadResults().filter((r) => r.config === key && r.npm > 0).slice(-10);
-  return recent.length ? recent.reduce((a, r) => a + r.npm, 0) / recent.length : null;
-}
-
 /** Move the pace caret: the first note starts the clock (and is free), then `pace` notes per minute. */
 function paceFrame() {
   const { engine, pace } = test;
   if (!pace || engine.state !== "running") return;
   view?.setGhost?.(1 + (engine.elapsed(performance.now()) / 60000) * pace);
-  test.paceRaf = requestAnimationFrame(paceFrame);
+  test.timers.frame("pace", paceFrame);
 }
 
 // ---- attack mode ----
@@ -954,7 +898,7 @@ function attackFrame(now) {
   }
   view.scroll();
   renderCounter();
-  a.raf = requestAnimationFrame(attackFrame);
+  test.timers.frame("attack", attackFrame);
 }
 
 /**
@@ -982,98 +926,16 @@ function onAttackMiss(now) {
   return true;
 }
 
-/** Attack mode view: one staff line whose notes scroll toward the hit line. */
-function drawAttack() {
-  const s = settings.all();
-  const { engine, genOpts, attack: a } = test;
-  const staffSpace = staffSpaceOf(s.noteSize);
-  const width = els.staff.clientWidth;
-  const W = width / staffSpace;
-  const layout = { ...genOpts, noteNames: s.noteNames, track: true };
-
-  // Render the items visible at the current distance (plus a little either side).
-  let handle, base, end;
-  const render = () => {
-    const probe = handle ?? renderStaff(els.staff, { ...layout, items: [], width, staffSpace, caretStyle: s.caretStyle, smoothCaret: false });
-    const { hitX, slot } = probe;
-    const x0 = probe.noteX(0);
-    if (a.distance === null) a.distance = x0 - (hitX + 0.35 * (W - hitX)); // first note starts a third of the way in
-    base = Math.max(0, Math.floor((a.distance - (x0 - hitX)) / slot) - 1);
-    end = Math.min(engine.items.length, base + Math.ceil((W - hitX) / slot) + 8);
-    handle = renderStaff(els.staff, { ...layout, items: engine.items.slice(base, end), indexOffset: base, barEvery: dividerEvery(s, test.cfg), width, staffSpace, caretStyle: s.caretStyle, smoothCaret: false });
-    for (let k = base; k < end; k++) handle.setState(k - base, stateOf(k));
-    handle.setCaret(engine.index - base);
-    view.attack = { x0, hitX, slot };
-    applyHiding();
-    view.scroll();
-  };
-  // A missed note that is still current shows red until it's played.
-  const stateOf = (k) => (k === engine.index && engine.currentMissed ? "pending missed" : engine.states[k]);
-  // Ear: unplayed notes are hidden. Memory: notes come in groups (memory batch); once a group's first
-  // note is played, the rest of it hides. Later groups stay visible until their turn.
-  const applyHiding = () => {
-    const { ear, memory, memoryBatch } = test.cfg;
-    if (!ear && !memory) return;
-    for (let k = base; k < end; k++) {
-      if (engine.states[k] !== "pending") continue;
-      const hide = ear ? earHides(k) : engine.index > Math.floor(k / memoryBatch) * memoryBatch;
-      handle.setHidden(k - base, hide && !test.revealed.has(k));
-    }
-  };
-
-  view = {
-    attack: null,
-    scroll() {
-      const { x0, hitX, slot } = view.attack;
-      // Re-render once the window has drifted: new notes coming in, or old ones long gone.
-      const neededEnd = Math.floor((a.distance + W - x0) / slot) + 2;
-      const neededBase = Math.max(0, Math.floor((a.distance - (x0 - hitX)) / slot) - 1);
-      if (neededEnd >= end && end < engine.items.length) return render();
-      if (neededBase > base + 8 || neededBase < base) return render(); // < base: sprang back after a miss
-      handle.setTrackOffset(base * slot - a.distance);
-    },
-    update(prevIndex) {
-      if (engine.index >= end - 1) return render();
-      if (prevIndex >= base && prevIndex < end) handle.setState(prevIndex - base, engine.states[prevIndex]);
-      handle.setCaret(engine.index - base);
-      applyHiding();
-    },
-    shakeItem(index) {
-      if (index >= base && index < end) handle.shakeItem(index - base);
-    },
-    reveal(index) {
-      test.revealed.add(index);
-      if (index >= base && index < end) handle.setHidden(index - base, false);
-    },
-    markMissed(index) {
-      if (index >= base && index < end) handle.setState(index - base, stateOf(index));
-    },
-    pulse(index) {
-      if (index >= base && index < end) handle.pulse(index - base);
-    },
-    setBlink(on) {
-      handle?.setCaretBlink(on);
-    },
-  };
-  render();
-  view.setBlink(engine.state === "idle");
-}
-
-/**
- * A test left unfinished (restart or leaving the page) still counts as started and toward time played.
- * Tests where a debug cheat was used aren't recorded at all.
- */
-function recordAbandoned() {
-  if (test?.engine?.state !== "running" || test.cheated || test.lesson) return;
-  recordTestStart();
-  recordPlayTime(performance.now() - test.engine.startTime);
+function disposeRun() {
+  test?.dispose();
+  view?.dispose?.();
+  view = null;
 }
 
 function restart({ intro = false } = {}) {
   resultChartObserver?.disconnect();
   resultChartObserver = null;
-  recordAbandoned();
-  stopTimers();
+  disposeRun();
   exitFocusMode();
   const hadLesson = !!test?.lesson;
   if (hadLesson || activeLesson) stopAutoplay();
@@ -1081,39 +943,15 @@ function restart({ intro = false } = {}) {
     const names = themeNames().filter((n) => n !== settings.get("theme"));
     settings.set("theme", names[Math.floor(Math.random() * names.length)]);
   }
-  const cfg = settings.all();
-  const lesson = activeLesson && createLessonRun(activeLesson, loadLessonProgress()[activeLesson.id]?.attempts);
-  if (lesson) Object.assign(cfg, lesson.cfg, {
-    mode: "notes", notesCount: LESSON_LENGTH, memory: false, ear: false, ignoreOctave: "off", fitRange: false,
-    keyLights: "off", paceCaret: "off", onScreenKeyboard: true,
-  });
-  cfg.flash = isFlash(cfg);
-  const { fifths, minor, harmonic } = resolveKey(cfg.keySignature);
-  const genOpts = {
-    clef: cfg.clef,
-    fifths,
-    harmonic,
-    accidentals: cfg.accidentals,
-    ledgerLines: cfg.ledgerLines,
-    maxLeap: cfg.maxLeap === "any" ? Infinity : cfg.maxLeap,
-    chords: cfg.chords,
-    chordStyle: cfg.chordStyle,
-    maxChordNotes: cfg.maxChordNotes,
-    chordPower: cfg.chordPower,
-    midiRange: cfg.fitRange && midiRange.isKnown() ? [midiRange.get().low, midiRange.get().high] : null,
-  };
-  const engine = new TestEngine({
-    items: lesson?.items ?? generateItems(cfg.mode === "notes" ? wholeGroups(cfg.notesCount, groupSize(cfg)) : 100, genOpts),
-    mode: cfg.mode,
-    chordWindow: cfg.chordWindow,
-    ignoreOctave: cfg.ignoreOctave,
-    isOutsideMidiRange: lesson ? null : (midi) => midiRange.isOutside(midi),
-    generateMore: cfg.mode === "notes" ? null : (count) => generateItems(count, genOpts),
-  });
-  const attack =
-    cfg.mode === "attack" ? { lives: ATTACK_LIVES, startNpm: cfg.attackSpeed, npm: cfg.attackSpeed, peak: cfg.attackSpeed, distance: null, last: 0, raf: 0 } : null;
-  test = { cfg, fifths, minor, harmonic, genOpts, engine, attack, lesson, pace: paceFor(cfg), revealed: new Set(), wrongs: new Map(), lastFound: 0 };
-  view = null;
+  test = createTestRun(settings.all(), activeLesson);
+  const { cfg, lesson } = test;
+  if (!test.attack) {
+    view = createPagedStaff(els.staff, test, () => {
+      const s = settings.all();
+      const compactLesson = lesson && (cfg.clef === "grand" || COMPACT_PIANO.matches);
+      return { settings: s, staffSpace: staffSpaceOf(s.noteSize), rowCount: cfg.flash || SHORT_SCREEN.matches || compactLesson ? 1 : s.staffLines };
+    });
+  }
 
   const showIntro = !!lesson && intro;
   els.results.hidden = true;
@@ -1157,7 +995,7 @@ function renderMeta() {
   }
   const clef = cfg.clef === "grand" ? "grand staff" : cfg.clef;
   const key = `${keyName(fifths, minor, harmonic)}${String(cfg.keySignature).startsWith("random") ? " (random)" : ""}${cfg.accidentals === "chromatic" ? ", chromatic" : ""}`;
-  const rank = rankStatus(cfg, { hints: hintsUsed() });
+  const rank = rankStatus(cfg, { hints: hintsUsed(test) });
   const levelLabel = rank.level ? rank.level.id : "custom";
   const picks = [
     {
@@ -1269,11 +1107,12 @@ function onInput(ev) {
   piano?.flash(ev.midi, out.correct ? "correct" : "error");
   if (!out.correct) onWrong(before);
   if (out.resolved) {
+    if (engine.state === "done") test.complete();
     if (test.cfg.ear && !test.attack) {
       test.revealed.add(before); // found by ear: stays visible after a rewind
       // tempo: time since the previous note found in the same group
       const now = performance.now();
-      if (before % test.cfg.earBatch !== 0 && test.lastFound) earGaps.push(now - test.lastFound);
+      if (!startsGroup(before, test.cfg) && test.lastFound) earGaps.push(now - test.lastFound);
       else {
         // first note of a group (for the tempo test's log)
         test.groupStart = now;
@@ -1282,24 +1121,20 @@ function onInput(ev) {
       test.lastFound = now;
     }
     view?.update(before);
-    if (test.cfg.flash && (engine.state === "done" || engine.index % test.cfg.memoryBatch === 0)) {
+    if (test.cfg.flash && (engine.state === "done" || startsGroup(engine.index, test.cfg))) {
       advanceFlashBatch();
       renderCounter();
       return;
     }
     updateLights();
-    if (test.cfg.ear && earTempoTest && debug.on && !test.attack && engine.state !== "done" && engine.index === earBatchRange(engine.index)[0]) holdEarForTest();
-    else if (test.cfg.ear) scheduleEarPlay(test.attack ? EAR_ATTACK_NEXT_MS : earNextDelay());
+    if (test.cfg.ear && engine.state !== "done") {
+      if (earTempoTest && debug.on && !test.attack && startsGroup(engine.index, test.cfg)) holdEarForTest();
+      else scheduleEarPlay(test.attack ? EAR_ATTACK_NEXT_MS : earNextDelay());
+    }
   }
   renderCounter();
-  // Let the last note animate first (unless a restart happens meanwhile).
-  if (engine.state === "done") {
-    if (test.lesson) {
-      const clean = engine.results.filter((result) => result.clean).length;
-      test.lessonScore = { clean, saved: test.cheated ? null : saveLessonProgress(test.lesson.lesson, clean) };
-    }
-    setTimeout(() => root?.isConnected && test?.engine === engine && showResults(), LINE_END_MS);
-  }
+  // The result is saved at completion. Leave time for the last note's animation before showing it.
+  if (engine.state === "done") test.timers.timeout("results", showResults, LINE_END_MS);
 }
 
 /**
@@ -1316,7 +1151,8 @@ function onWrong(index) {
     test.lightIndex = index;
     updateLights();
   }
-  const rewindTo = (start) => {
+  const start = groupStart(index, groupSize(cfg));
+  const rewindGroup = () => {
     if (start >= engine.index) return;
     const from = engine.index;
     engine.rewind(start);
@@ -1324,8 +1160,8 @@ function onWrong(index) {
   };
   if (cfg.flash) {
     setFlashPause("retry");
-    flashTimer = setTimeout(() => {
-      engine.rewind(index - (index % cfg.memoryBatch));
+    test.timers.timeout("flash", () => {
+      engine.rewind(start);
       flashBatch();
       renderCounter();
     }, FLASH_RETRY_MS);
@@ -1334,12 +1170,12 @@ function onWrong(index) {
     test.wrongs.set(index, wrongs);
     if (wrongs >= EAR_REVEAL_AFTER) view?.reveal(index);
     if (test.attack) return scheduleEarPlay(EAR_WRONG_DELAY_MS, "current");
-    rewindTo(earBatchRange(index)[0]);
+    rewindGroup();
     test.lastFound = 0;
     scheduleEarPlay(Math.max(EAR_WRONG_DELAY_MS, 2 * earBeat()));
   } else if (cfg.memory) {
     if (test.attack) return view?.reveal(index);
-    rewindTo(Math.floor(index / cfg.memoryBatch) * cfg.memoryBatch);
+    rewindGroup();
   }
 }
 
@@ -1349,10 +1185,10 @@ function onStart() {
   view?.setBlink(false);
   if (test.attack) {
     test.attack.last = performance.now();
-    test.attack.raf = requestAnimationFrame(attackFrame);
+    test.timers.frame("attack", attackFrame);
   }
-  if (test.pace) test.paceRaf = requestAnimationFrame(paceFrame);
-  ticker = setInterval(() => {
+  if (test.pace) test.timers.frame("pace", paceFrame);
+  test.timers.interval("counter", () => {
     if (test.cfg.mode === "time" && test.engine.elapsed(performance.now()) >= test.cfg.timeLimit * 1000) {
       finish(test.engine.startTime + test.cfg.timeLimit * 1000);
     } else renderCounter();
@@ -1365,14 +1201,17 @@ function finish(at) {
 }
 
 function showResults() {
+  const summary = test.complete();
+  if (!summary || showingResults()) return;
   keyLights.clear();
   stopAutoplay();
-  stopTimers();
+  test.stopTimers();
+  view?.dispose?.();
   exitFocusMode();
   root.classList.remove("running");
-  const { cfg, fifths, minor, harmonic, engine } = test;
+  const { cfg, fifths, minor, harmonic } = test;
   if (test.lesson) {
-    const { clean, saved } = test.lessonScore;
+    const { clean, saved } = summary;
     els.area.hidden = true;
     els.piano.hidden = true;
     els.restart.hidden = true;
@@ -1383,33 +1222,11 @@ function showResults() {
     renderMidiMenu();
     return;
   }
-  const r = computeResults(engine, cfg, { peakNpm: test.attack?.peak });
-  let isPb = false;
-  if (!test.cheated) {
-    recordTestStart();
-    recordPlayTime(engine.endTime - engine.startTime);
-    ({ isPb } = saveResult(
-      {
-        npm: r.npm,
-        acc: r.acc,
-        consistency: r.consistency,
-        seconds: r.seconds,
-        notes: r.score, // notes (or chords) played
-        fifths,
-        minor,
-        harmonic,
-        ...(test.attack && { score: r.score, peakNpm: r.peakNpm }),
-        pitches: r.pitches.map((p) => [p.midi, p.attempts, p.misses]),
-      },
-      cfg,
-      rankStatus(cfg, { hints: hintsUsed() }),
-    ));
-  }
+  const { results, rank, isPb } = summary;
   els.area.hidden = true;
   els.piano.hidden = true;
   els.results.hidden = false;
-  const rank = rankStatus(cfg, { hints: hintsUsed() });
-  resultChartObserver = renderResults(els.results, r, { cfg, fifths, minor, harmonic, isPb, rank, note: test.cheated ? "debug run: not saved to stats" : "" });
+  resultChartObserver = renderResults(els.results, results, { cfg, fifths, minor, harmonic, isPb, rank, note: test.cheated ? "debug run: not saved to stats" : "" });
   resultsShownAt = performance.now();
   renderMidiMenu();
 }
@@ -1484,214 +1301,11 @@ function exitFocusMode() {
   root?.classList.remove("lesson-focus");
 }
 
-// ---- staff lines ----
-
-const LINE_END_MS = 320; // line change: rows slide up / fade out
-const LINE_HOLD_MS = 200; // when the line leaves (no next line visible), first show its last note played
-const LINE_EASING = "cubic-bezier(0.3, 0, 0.2, 1)";
-const HURRY_RATE = 4; // playing during a line change speeds the animation up instead of cutting it
-let transition = null; // { anims, fast, shakes }
-const SHORT_SCREEN = window.matchMedia("(max-height: 500px)"); // matches the compact layout in style.css
-
-/**
- * Draw the visible staff lines and set `view`.
- * The current item's line, then the next ones (staff lines setting). With memory or ear groups, a line
- * holds whole groups when they fit.
- * opts.enter: after a line change, how many leading rows were already on screen (the rest fade in);
- * opts.fast: quicker fade-in.
- */
-function draw({ enter = null, fast = false } = {}) {
-  const shakes = transition?.shakes ?? [];
-  transition?.anims.forEach((a) => a.cancel());
-  transition = null;
-  if (!test || !els.staff.clientWidth) return;
-  if (test.attack) {
-    els.staff.style.minHeight = "";
-    return drawAttack();
-  }
+function draw() {
+  if (!test) return;
+  if (!test.attack) return view.draw();
+  if (!els.staff.clientWidth) return;
   const s = settings.all();
-  const { engine, genOpts, cfg } = test;
-  let staffSpace = staffSpaceOf(s.noteSize);
-  const width = els.staff.clientWidth;
-  const layout = { ...genOpts, noteNames: !test.lesson && s.noteNames };
-  let capacity = cfg.flash ? cfg.memoryBatch : lineCapacity(width / staffSpace, layout);
-  // Groups (memory batch, ear group) stay on one line when they fit, so a rewind to a group's start
-  // doesn't go back a line.
-  const group = groupSize(cfg);
-  if (group > 1 && capacity >= group) capacity -= capacity % group;
-  if (cfg.flash) staffSpace = fitStaffSpace(width, staffSpace, capacity + 1, layout);
-  const memory = cfg.memory && !cfg.flash;
-  const pageOf = (i) => Math.floor(Math.min(i, engine.items.length - 1) / capacity);
-  const leavingFlash = FLASH_LEAVING.includes(test.flashPause);
-  const page = pageOf(leavingFlash ? engine.index - 1 : engine.index);
-  const pageStart = page * capacity;
-
-  // Line ranges [start, end) to show.
-  const ranges = [];
-  const compactLesson = test.lesson && (cfg.clef === "grand" || COMPACT_PIANO.matches);
-  const rowCount = cfg.flash || SHORT_SCREEN.matches || compactLesson ? 1 : s.staffLines;
-  for (let l = 0; l < rowCount; l++) {
-    const a = pageStart + l * capacity;
-    if (a >= engine.items.length) break;
-    ranges.push([a, Math.min(a + capacity, engine.items.length)]);
-  }
-
-  // Keep the staff area's height while lines change, so fewer rows near the end of a test
-  // (the last line, a short last batch) don't make the page jump. A fresh draw measures again.
-  if (enter === null) {
-    els.staff.style.minHeight = "";
-    test.staffHeight = 0;
-  }
-  els.staff.replaceChildren();
-  const lines = ranges.map(([a, b]) => {
-    const holder = document.createElement("div");
-    holder.className = "staff-row";
-    els.staff.appendChild(holder);
-    const items = engine.items.slice(a, b);
-    const handle = renderStaff(holder, { ...layout, items, indexOffset: a, barEvery: dividerEvery(s, cfg), width, staffSpace, caretStyle: s.caretStyle, smoothCaret: s.smoothCaret, fixedCaret: cfg.flash });
-    handle.svg.classList.toggle("flash-answer", cfg.flash && !test.flashPreview);
-    handle.svg.classList.toggle("flash-faded", FLASH_FADED.includes(test.flashPause));
-    items.forEach((_, k) => handle.setState(k, engine.states[a + k]));
-    return { handle, holder, startIndex: a, count: b - a };
-  });
-  test.staffHeight = Math.max(test.staffHeight ?? 0, els.staff.offsetHeight);
-  els.staff.style.minHeight = `${test.staffHeight}px`;
-
-  // After a line change: fade in the rows that weren't on screen before.
-  const entering = enter === null ? [] : lines.slice(enter);
-  for (const { holder } of entering) {
-    holder.animate([{ opacity: 0, transform: "translateY(1rem)" }, { opacity: 1, transform: "none" }], { duration: fast ? 120 : LINE_END_MS, easing: LINE_EASING });
-  }
-
-  const locate = (index) => {
-    const line = lines.find((ln) => index >= ln.startIndex && index < ln.startIndex + ln.count);
-    return line ? { line, k: index - line.startIndex } : null;
-  };
-  const placeCaret = (index) => {
-    const cur = locate(index);
-    lines.forEach((ln) => ln.handle.setCaret(ln === cur?.line ? cur.k : -1));
-  };
-  if (leavingFlash) lines[0].handle.setCaret(test.flashPause === "return" ? 0 : lines[0].count);
-  else placeCaret(engine.index);
-
-  // Hidden notes. Ear mode: unplayed notes are hidden except each group's first (see earHides).
-  // Memory mode: every batch shows until its first note is played, then the rest of it fades out
-  // (and shows again after a rewind to the batch start). Notes revealed in ear mode stay visible.
-  const applyHiding = () => {
-    const { ear } = cfg;
-    if (!memory && !ear) return;
-    for (const { handle, startIndex, count } of lines) {
-      for (let k = 0; k < count; k++) {
-        const index = startIndex + k;
-        if (engine.states[index] !== "pending") continue;
-        const hide = ear ? earHides(index) : engine.index > index - (index % cfg.memoryBatch);
-        handle.setHidden(k, hide && !test.revealed.has(index));
-      }
-    }
-  };
-  applyHiding();
-
-  // During a line change: speed it up. The redraw at its end shows the engine's current state.
-  const hurry = () => {
-    if (!transition) return false;
-    if (!transition.fast) {
-      transition.fast = true;
-      transition.anims.forEach((a) => a.updatePlaybackRate(HURRY_RATE));
-    }
-    return true;
-  };
-
-  /**
-   * Line change. If the next line is on screen, the caret moves to it while the rows slide up and the
-   * finished line fades out. Otherwise (one staff line) the last note shows played with
-   * the caret past it for a moment, then the line fades out and the next one fades in.
-   */
-  const changeLine = (prev) => {
-    const next = locate(engine.index);
-    let anims;
-    if (next) {
-      placeCaret(engine.index);
-      const dy = lines[0].holder.offsetTop - next.line.holder.offsetTop;
-      anims = lines.map((ln, i) =>
-        ln.holder.animate([{ transform: "none", opacity: 1 }, { transform: `translateY(${dy}px)`, opacity: i === 0 ? 0 : 1 }], {
-          duration: LINE_END_MS,
-          easing: LINE_EASING,
-          fill: "forwards",
-        }),
-      );
-    } else {
-      prev?.line.handle.setCaret(prev.k + 1);
-      anims = lines.map((ln) =>
-        ln.holder.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-1rem)", opacity: 0 }], {
-          duration: LINE_END_MS,
-          delay: LINE_HOLD_MS,
-          easing: LINE_EASING,
-          fill: "forwards",
-        }),
-      );
-    }
-    const t = { anims, fast: false, shakes: [] };
-    transition = t;
-    Promise.all(anims.map((a) => a.finished))
-      .then(() => {
-        if (transition !== t) return;
-        // Rows that slid up are already in place; only rows new to the screen fade in.
-        draw({ enter: next ? lines.length - 1 : 0, fast: t.fast });
-        t.shakes.forEach((i) => view?.shakeItem(i));
-      })
-      .catch(() => {}); // cancelled by another draw
-  };
-
-  view = {
-    update(prevIndex) {
-      if (hurry()) return;
-      const prev = locate(prevIndex);
-      prev?.line.handle.setState(prev.k, engine.states[prevIndex]);
-      if (cfg.flash && !locate(engine.index)) return prev?.line.handle.setCaret(prev.k + 1);
-      if (pageOf(engine.index) !== page && !cfg.flash) return changeLine(prev);
-      placeCaret(engine.index);
-      applyHiding();
-    },
-    resetFlashCaret() {
-      lines[0].handle.setCaret(0);
-    },
-    shakeItem(index) {
-      if (hurry()) return void transition.shakes.push(index);
-      const loc = locate(index);
-      loc?.line.handle.shakeItem(loc.k);
-    },
-    reveal(index) {
-      test.revealed.add(index);
-      if (hurry()) return;
-      const loc = locate(index);
-      loc?.line.handle.setHidden(loc.k, false);
-    },
-    /** After engine.rewind: items from the new current one up to `from` are pending again. */
-    rewind(from) {
-      if (hurry()) return;
-      if (pageOf(engine.index) !== page) return draw();
-      for (let i = engine.index; i <= from; i++) {
-        const loc = locate(i);
-        loc?.line.handle.setState(loc.k, engine.states[i]);
-      }
-      placeCaret(engine.index);
-      applyHiding();
-    },
-    pulse(index) {
-      if (transition) return;
-      const loc = locate(index);
-      loc?.line.handle.pulse(loc.k);
-    },
-    setBlink(on) {
-      lines.forEach((ln) => ln.handle.setCaretBlink(on));
-    },
-    setGhost(pos) {
-      for (const ln of lines) {
-        const local = pos - ln.startIndex;
-        ln.handle.setGhost(local >= 0 && local < ln.count ? local : null);
-      }
-    },
-  };
-  view.setBlink(engine.state === "idle");
-  shakes.forEach((i) => view.shakeItem(i));
+  els.staff.style.minHeight = "";
+  view = renderAttackStaff(els.staff, test, s, staffSpaceOf(s.noteSize));
 }

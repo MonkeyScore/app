@@ -30,21 +30,22 @@ function tooltipFor(el) {
   };
 }
 
-const axes = (pad, width, height, h, yMax, y, unit = "") =>
-  [0, 0.25, 0.5, 0.75, 1]
-    .map((f) => {
-      const v = f * yMax;
-      return `<line class="grid" x1="${pad.left}" x2="${width - pad.right}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${pad.left - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}${unit}</text>`;
-    })
-    .join("");
+function yAxis({ pad, width, yMin = 0, yMax, y, unit = "", steps = 4 }) {
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const v = yMin + (i / steps) * (yMax - yMin);
+    return `<line class="grid" x1="${pad.left}" x2="${width - pad.right}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${pad.left - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}${unit}</text>`;
+  }).join("");
+}
 
 /**
- * Points per test, plus optional lines (e.g. moving averages), x = test number.
- * opts: { points: [{ y, tip }], lines: [{ values, cls }], height, yMax, unit, yMin }
+ * Points with optional lines, used for test history and speed over time.
+ * xLabels can place custom labels by point index. mark can replace the ordinary dots.
  */
-export function pointsChart(el, { points, lines = [], height = 220, yMax, yMin = 0, unit = "" }) {
+export function pointsChart(el, {
+  points, lines = [], height = 220, yMax, yMin = 0, unit = "", xLabels, mark,
+  pad = { left: 44, right: 10, top: 10, bottom: 22 }, ySteps = 4, ariaLabel, hoverRadius = 5,
+}) {
   const width = el.clientWidth || 600;
-  const pad = { left: 44, right: 10, top: 10, bottom: 22 };
   const w = width - pad.left - pad.right;
   const h = height - pad.top - pad.bottom;
   const n = points.length;
@@ -57,19 +58,17 @@ export function pointsChart(el, { points, lines = [], height = 220, yMax, yMin =
     return d;
   };
   const step = Math.max(1, Math.ceil(n / 8));
-  const xTicks = points.map((_, i) => i).filter((i) => i % step === 0 || i === n - 1);
+  const labels = xLabels ?? points.flatMap((_, i) => i % step === 0 || i === n - 1 ? [[i, i + 1]] : []);
+  const paths = lines.map((l) => `<path class="series ${l.cls}" d="${path(l.values)}"/>`).join("");
+  const marks = points.map((p, i) => mark
+    ? mark(p, x(i), y(p.y))
+    : `<circle class="point" cx="${x(i).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="${n > 300 ? 2 : 3}"/>`).join("");
   el.innerHTML = `
-    <svg width="${width}" height="${height}">
-      ${[0, 0.25, 0.5, 0.75, 1]
-        .map((f) => {
-          const v = yMin + f * (top - yMin);
-          return `<line class="grid" x1="${pad.left}" x2="${width - pad.right}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${pad.left - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}${unit}</text>`;
-        })
-        .join("")}
-      ${xTicks.map((i) => `<text class="axis" x="${x(i)}" y="${height - 4}" text-anchor="middle">${i + 1}</text>`).join("")}
-      ${points.map((p, i) => `<circle class="point" cx="${x(i).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="${n > 300 ? 2 : 3}"/>`).join("")}
-      ${lines.map((l) => `<path class="series ${l.cls}" d="${path(l.values)}"/>`).join("")}
-      <g class="hover" style="display:none"><line class="crosshair" y1="${pad.top}" y2="${pad.top + h}"/><circle class="dot main" r="5"/></g>
+    <svg width="${width}" height="${height}"${ariaLabel ? ` role="img" aria-label="${esc(ariaLabel)}"` : ""}>
+      ${yAxis({ pad, width, yMin, yMax: top, y, unit, steps: ySteps })}
+      ${labels.map(([i, label]) => `<text class="axis" x="${x(i)}" y="${height - 4}" text-anchor="middle">${esc(label)}</text>`).join("")}
+      ${mark ? paths + marks : marks + paths}
+      <g class="hover" style="display:none"><line class="crosshair" y1="${pad.top}" y2="${pad.top + h}"/><circle class="dot main" r="${hoverRadius}"/></g>
       <rect class="hit" x="${pad.left}" y="0" width="${w}" height="${height}" fill="transparent"/>
     </svg>`;
   const svg = el.querySelector("svg");
@@ -103,7 +102,7 @@ export function barChart(el, { bars, height = 200, labelEvery = 1 }) {
   const y = (v) => pad.top + h - (v / top) * h;
   el.innerHTML = `
     <svg width="${width}" height="${height}">
-      ${axes(pad, width, height, h, top, y)}
+      ${yAxis({ pad, width, yMax: top, y })}
       ${bars
         .map((b, i) => {
           const bx = pad.left + i * slot + gap / 2;
