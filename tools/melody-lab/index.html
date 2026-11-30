@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Melody Lab · MonkeyScore</title>
+  <link rel="stylesheet" href="lab.css">
+  <script type="module" src="lab.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">♫</span><span>MonkeyScore</span></div>
+      <nav aria-label="Melody Lab views">
+        <button type="button" data-view="compare" aria-pressed="true">Compare</button>
+        <button type="button" data-view="coverage" aria-pressed="false">Range study</button>
+        <button type="button" data-view="blind" aria-pressed="false">Blind ratings</button>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <header class="heading">
+      <h1>Melody Lab</h1>
+      <p>Listen to note generators, measure their range, and rate melodies without seeing the algorithm.</p>
+    </header>
+
+    <div class="workspace">
+      <aside id="settings" aria-label="Generation settings">
+        <form id="config">
+          <section class="panel settings-panel">
+            <h2>Note settings</h2>
+            <div class="input-grid">
+              <label class="wide">Key<select name="keySignature" id="key"></select></label>
+              <label>Clef<select name="clef">
+                <option value="treble">Treble</option><option value="bass">Bass</option><option value="grand">Grand staff</option>
+              </select></label>
+              <label>Accidentals<select name="accidentals">
+                <option value="diatonic">In key</option><option value="chromatic">Chromatic</option>
+              </select></label>
+              <label>Ledger lines<select name="ledgerLines">
+                <option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option>
+              </select></label>
+              <label>Max leap<select name="maxLeap">
+                <option value="1">2nd</option><option value="2">3rd</option><option value="3">4th</option>
+                <option value="4" selected>5th</option><option value="7">Octave</option><option value="Infinity">Any</option>
+              </select></label>
+              <label>Notes<input name="length" type="number" min="1" max="64" value="16" required></label>
+              <label>Tempo <span class="unit">BPM</span><input name="tempo" type="number" min="40" max="240" value="128" required></label>
+              <label class="wide">Seed<input name="seed" type="number" min="0" max="4294967295" value="2026" required></label>
+              <label class="wide check"><input type="checkbox" name="fitRange"> Limit MIDI range</label>
+              <div class="input-grid wide" id="midi-controls" hidden>
+                <label>Lowest MIDI<input name="low" type="number" min="0" max="127" value="48" required disabled></label>
+                <label>Highest MIDI<input name="high" type="number" min="0" max="127" value="72" required disabled></label>
+              </div>
+            </div>
+          </section>
+          <details class="panel settings-panel weights">
+            <summary>Musical weights</summary>
+            <div id="weight-controls"></div>
+            <label>Phrase candidates<select name="candidates"><option>1</option><option selected>4</option><option>8</option></select></label>
+            <button type="button" class="link-button" id="reset-weights">Reset weights</button>
+          </details>
+        </form>
+      </aside>
+
+      <div class="stage">
+        <section id="compare" aria-labelledby="compare-heading">
+          <div class="stage-header">
+            <div><h2 id="compare-heading">Compare takes</h2><p id="compare-description">Both takes use the same seed, key, and tempo.</p></div>
+            <div class="actions"><button type="button" id="new-seed">New seed</button><button type="submit" form="config" class="primary">Generate</button></div>
+          </div>
+          <p id="compare-error" class="status" role="status" hidden></p>
+          <div class="takes">
+            <article class="panel take" data-take="0">
+              <div class="take-heading">
+                <label>Take A<select class="algorithm" aria-label="Take A algorithm">
+                  <option value="random">Random</option><option value="weighted">Weighted notes</option><option value="phrase">Melodic phrases</option>
+                </select></label>
+                <button type="button" class="play" aria-label="Play take A">Play</button>
+              </div>
+              <div class="notation" aria-label="Take A notation"></div>
+              <div class="take-stats"></div>
+            </article>
+            <article class="panel take" data-take="1">
+              <div class="take-heading">
+                <label>Take B<select class="algorithm" aria-label="Take B algorithm">
+                  <option value="random">Random</option><option value="weighted">Weighted notes</option><option value="phrase" selected>Melodic phrases</option>
+                </select></label>
+                <button type="button" class="play" aria-label="Play take B">Play</button>
+              </div>
+              <div class="notation" aria-label="Take B notation"></div>
+              <div class="take-stats"></div>
+            </article>
+          </div>
+          <p id="play-status" class="status" role="status" hidden></p>
+        </section>
+
+        <section id="coverage" aria-labelledby="coverage-heading" hidden>
+          <div class="stage-header">
+            <div><h2 id="coverage-heading">Range study</h2><p>How much of the playable range does each generator visit?</p></div>
+            <div class="actions">
+              <label class="visually-hidden" for="repetitions">Runs per algorithm</label>
+              <select id="repetitions"><option value="32">32 runs</option><option value="64" selected>64 runs</option><option value="128">128 runs</option></select>
+              <button type="button" class="primary" id="run-study">Run study</button>
+            </div>
+          </div>
+          <p id="study-status" class="status" role="status" hidden></p>
+          <div class="panel empty" id="study-empty">
+            <h3>Measure coverage over time</h3>
+            <p>Run matched seeds and compare the share of legal MIDI pitches and written staff positions reached after 16, 64, and 256 notes.</p>
+          </div>
+          <div id="study-result" hidden></div>
+        </section>
+
+        <section id="blind" aria-labelledby="blind-heading" hidden>
+          <div class="stage-header">
+            <div><h2 id="blind-heading">Blind ratings</h2><p>Listen to each clip and rate how musical it sounds.</p></div>
+          </div>
+          <div class="panel blind-card" id="blind-intro">
+            <h3>Start a blind round</h3>
+            <p>Each round shuffles 12 clips from the three generators. It uses the note settings and tempo from Compare. Results are revealed when you finish the round.</p>
+            <button type="button" class="primary" id="start-round">Start round</button>
+          </div>
+          <div class="panel blind-card" id="blind-trial" hidden>
+            <div class="trial-header">
+              <h3 id="trial-count"></h3>
+              <progress id="trial-progress" aria-label="Clips rated"></progress>
+            </div>
+            <button type="button" id="play-clip" class="play primary">Play clip</button>
+            <p id="blind-play-status" class="status" role="status" hidden></p>
+            <fieldset class="ratings">
+              <legend>How musical was this clip?</legend>
+              <p id="rating-hint">Listen through once to enable ratings.</p>
+              <div id="rating-buttons"></div>
+            </fieldset>
+          </div>
+          <p id="blind-status" class="status" role="status" hidden></p>
+          <div class="panel report" id="rating-results" hidden></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
