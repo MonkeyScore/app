@@ -400,6 +400,19 @@ $("start-round").addEventListener("click", () => {
     status("blind-status", error.message, true);
   }
 });
+$("discard-round").addEventListener("click", () => {
+  const round = activeRound();
+  if (!round) return;
+  stopPlayback();
+  listened = false;
+  rounds = rounds.filter((saved) => saved !== round);
+  saveRounds();
+  status("blind-play-status");
+  status("blind-status", storageAvailable
+    ? "Unfinished round discarded."
+    : "Round discarded for this visit. Local storage could not be updated.", !storageAvailable);
+  renderBlind({ advance: true });
+});
 $("play-clip").addEventListener("click", () => {
   const round = activeRound();
   const trial = round?.trials.find((item) => item.rating == null);
