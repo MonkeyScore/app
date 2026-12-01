@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { diatonicOf, generateItems, midiOf } from "../../js/music.js";
-import { compareCoverage, makeBlindRound, rateTrial, summarizeRatings } from "./experiment.js";
+import {
+  ENDING_CONDITIONS, compareCoverage, makeBlindRound, makeEndingRound,
+  rateTrial, summarizeEndingRatings, summarizeRatings,
+} from "./experiment.js";
 import { ALGORITHMS, createMelodicStream, generateTake, legalNotes, resolveOptions, seeded } from "./generation.js";
 
 const config = {
@@ -99,4 +102,61 @@ test("blind rounds are matched, reproducible, and summarized only once all clips
     assert.equal(stats.count, 4);
     assert.equal(Object.values(stats.distribution).reduce((a, b) => a + b, 0), 4);
   }
+});
+
+test("phrase trials vary only the connecting note and final destination within a matched set", () => {
+  const startedAt = "2026-01-01T00:00:00Z";
+  for (const seed of [0, 1, 19, 973, 0xffffffff]) {
+    const round = makeEndingRound(seed, startedAt);
+    assert.deepEqual(round, makeEndingRound(seed, startedAt));
+    assert.equal(round.trials.length, 16);
+    const legal = new Set(legalNotes(round.options).treble.map(({ midi }) => midi));
+    for (const [index, trial] of round.trials.entries()) {
+      if (index) assert.notEqual(trial.group, round.trials[index - 1].group);
+      for (const [i, { staff, notes: [pitch] }] of trial.items.entries()) {
+        assert.equal(staff, "treble");
+        assert.ok(legal.has(midiOf(pitch)));
+        if (i) assert.ok(Math.abs(diatonicOf(pitch) - diatonicOf(trial.items[i - 1].notes[0])) <= round.options.maxLeap);
+      }
+    }
+    for (let group = 0; group < 4; group++) {
+      const set = round.trials.filter((trial) => trial.group === group);
+      assert.deepEqual(new Set(set.map(({ condition }) => condition)), new Set(Object.keys(ENDING_CONDITIONS)));
+      assert.equal(new Set(set.map((trial) => trial.seed)).size, 1);
+      const endingIntervals = new Map();
+      for (const trial of set) {
+        assert.equal(trial.items.length, trial.length);
+        assert.deepEqual(trial.items.slice(0, 13), set[0].items.slice(0, 13));
+        assert.deepEqual(trial.items.at(-2), set[0].items.at(-2));
+        const final = midiOf(trial.items.at(-1).notes[0]);
+        assert.equal(final % 12 === 0, trial.ending === "tonic");
+        const interval = final - midiOf(trial.items.at(-2).notes[0]);
+        if (endingIntervals.has(trial.ending)) assert.equal(interval, endingIntervals.get(trial.ending));
+        endingIntervals.set(trial.ending, interval);
+      }
+      assert.equal(endingIntervals.get("tonic"), -endingIntervals.get("other"));
+    }
+    for (let start = 0; start < 16; start += 4) {
+      const pass = round.trials.slice(start, start + 4);
+      assert.equal(new Set(pass.map(({ condition }) => condition)).size, 4);
+      assert.equal(new Set(pass.map(({ group }) => group)).size, 4);
+    }
+  }
+});
+
+test("phrase readiness, summary and saved ratings are independent of generator comparison rounds", () => {
+  const ending = makeEndingRound(6);
+  const generator = makeBlindRound(config, 35, 1);
+  rateTrial(ending, 2);
+  assert.equal(summarizeEndingRatings([generator, ending])["15-tonic"].count, 0);
+  for (const trial of ending.trials.filter((trial) => trial.rating == null)) {
+    rateTrial(ending, trial.ending === "tonic" ? 2 : -1);
+  }
+  for (let i = 0; i < 3; i++) rateTrial(generator, 1);
+  const saved = JSON.parse(JSON.stringify([ending, generator]));
+  for (const [id, stats] of Object.entries(summarizeEndingRatings(saved))) {
+    assert.equal(stats.count, 4);
+    if (id.endsWith("-tonic")) assert.ok(stats.mean > 0);
+  }
+  assert.deepEqual(summarizeRatings(saved), summarizeRatings([generator]));
 });

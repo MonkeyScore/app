@@ -115,12 +115,19 @@
 
         <section id="blind" aria-labelledby="blind-heading" hidden>
           <div class="stage-header">
-            <div><h2 id="blind-heading">Blind ratings</h2><p>Listen to each clip and rate how musical it sounds.</p></div>
+            <div><h2 id="blind-heading">Blind ratings</h2></div>
           </div>
-          <div class="panel blind-card" id="blind-intro">
-            <h3>Start a blind round</h3>
-            <p>Each round shuffles 12 clips from the three generators. It uses the note settings and tempo from Compare. Results are revealed when you finish the round.</p>
-            <button type="button" class="primary" id="start-round">Start round</button>
+          <div class="takes" id="blind-intro">
+            <div class="panel blind-card">
+              <h3>Phrase completeness</h3>
+              <p>Rate how complete each of 16 clips sounds. All clips use the same key and tempo.</p>
+              <button type="button" class="primary" id="start-endings">Start phrase test</button>
+            </div>
+            <div class="panel blind-card">
+              <h3>Generator comparison</h3>
+              <p>Rate how musical 12 clips sound across three generators. Clips use your note settings and tempo from Compare.</p>
+              <button type="button" id="start-round">Start generator test</button>
+            </div>
           </div>
           <div class="panel blind-card" id="blind-trial" hidden>
             <div class="trial-header">
@@ -131,12 +138,13 @@
             <button type="button" id="play-clip" class="play primary">Play clip</button>
             <p id="blind-play-status" class="status" role="status" hidden></p>
             <fieldset class="ratings">
-              <legend>How musical was this clip?</legend>
+              <legend id="rating-question">How musical was this clip?</legend>
               <p id="rating-hint">Listen through once to enable ratings.</p>
               <div id="rating-buttons"></div>
             </fieldset>
           </div>
           <p id="blind-status" class="status" role="status" hidden></p>
+          <div class="panel report" id="ending-results" hidden></div>
           <div class="panel report" id="rating-results" hidden></div>
         </section>
       </div>

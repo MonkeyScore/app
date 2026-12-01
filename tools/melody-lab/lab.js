@@ -3,7 +3,10 @@ import { KEYS, keyName, midiOf } from "../../js/music.js";
 import { midiName } from "../../js/midi-range.js";
 import { lineCapacity, renderStaff } from "../../js/staff.js";
 import { ALGORITHMS, DEFAULT_WEIGHTS, describeTake, generateTake, legalNotes, resolveOptions } from "./generation.js";
-import { RATINGS, compareCoverage, makeBlindRound, rateTrial, summarizeRatings } from "./experiment.js";
+import {
+  ENDING_CONDITIONS, RATINGS, compareCoverage, makeBlindRound, makeEndingRound,
+  rateTrial, summarizeEndingRatings, summarizeRatings,
+} from "./experiment.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("config");
@@ -278,34 +281,55 @@ function saveRounds() {
 
 function renderRatings() {
   const completed = rounds.filter((round) => !round.trials.some((trial) => trial.rating == null));
-  const box = $("rating-results");
-  box.hidden = completed.length === 0;
-  if (!completed.length) return;
-  const stats = summarizeRatings(completed);
-  box.innerHTML = `<div class="report-heading"><div><h3>Rating results</h3><p>${completed.length} completed ${completed.length === 1 ? "round" : "rounds"}</p></div>
-    <button type="button" id="download-ratings">Download ratings</button></div>
-    <div class="table-wrap"><table aria-label="Blind ratings by generator"><thead><tr><th scope="col">Generator</th><th scope="col">Clips</th>
-    <th scope="col">Mean</th>${RATINGS.map(({ value, label }) => `<th scope="col">${signed(value)} ${label}</th>`).join("")}</tr></thead>
-    <tbody>${algorithms.map(([id, name]) => {
-      const row = stats[id];
-      const mean = row.mean === null ? "—" : (row.mean > 0 ? "+" : "") + row.mean.toFixed(2).replace("-", "−");
-      return `<tr><th scope="row">${algorithmName(id, name)}</th><td>${row.count}</td><td>${mean}</td>
-        ${RATINGS.map(({ value }) => `<td>${row.distribution[value]}</td>`).join("")}</tr>`;
-    }).join("")}</tbody></table></div>`;
-  $("download-ratings").addEventListener("click", () => download("melody-blind-ratings.json", { rounds: completed, summary: stats }));
+  const endings = completed.filter((round) => round.kind === "endings");
+  const generators = completed.filter((round) => round.kind !== "endings");
+  renderRatingReport($("ending-results"), endings, summarizeEndingRatings(endings), {
+    title: "Phrase completeness results",
+    column: "Condition",
+    labels: Object.entries(ENDING_CONDITIONS),
+    filename: "melody-phrase-ratings.json",
+    buttonLabel: "Download phrase ratings",
+  });
+  renderRatingReport($("rating-results"), generators, summarizeRatings(generators), {
+    title: "Generator comparison results",
+    column: "Generator",
+    labels: algorithms.map(([id, name]) => [id, algorithmName(id, name)]),
+    filename: "melody-blind-ratings.json",
+    buttonLabel: "Download generator ratings",
+  });
 }
 
-function renderBlind({ advance = false } = {}) {
+function renderRatingReport(box, completed, stats, { title, column, labels, filename, buttonLabel }) {
+  box.hidden = completed.length === 0;
+  if (!completed.length) return;
+  box.innerHTML = `<div class="report-heading"><div><h3>${title}</h3><p>${completed.length} completed ${completed.length === 1 ? "round" : "rounds"}</p></div>
+    <button type="button">${buttonLabel}</button></div>
+    <div class="table-wrap"><table aria-label="${title}"><thead><tr><th scope="col">${column}</th><th scope="col">Clips</th>
+    <th scope="col">Mean</th>${RATINGS.map(({ value, label }) => `<th scope="col">${signed(value)} ${label}</th>`).join("")}</tr></thead>
+    <tbody>${labels.map(([id, label]) => {
+      const row = stats[id];
+      const mean = row.mean === null ? "—" : (row.mean > 0 ? "+" : "") + row.mean.toFixed(2).replace("-", "−");
+      return `<tr><th scope="row">${label}</th><td>${row.count}</td><td>${mean}</td>
+        ${RATINGS.map(({ value }) => `<td>${row.distribution[value]}</td>`).join("")}</tr>`;
+    }).join("")}</tbody></table></div>`;
+  box.querySelector("button").addEventListener("click", () => download(filename, { rounds: completed, summary: stats }));
+}
+
+function renderBlind({ advance = false, returnTo = "start-endings" } = {}) {
   const active = activeRound();
   $("settings").hidden = view === "blind" && Boolean(active);
   $("blind-intro").hidden = Boolean(active);
   $("blind-trial").hidden = !active;
   $("rating-results").hidden = true;
+  $("ending-results").hidden = true;
   if (!active) {
     renderRatings();
-    if (advance) $("start-round").focus();
+    if (advance) $(returnTo).focus();
     return;
   }
+  $("rating-question").textContent = active.kind === "endings"
+    ? "How complete did this phrase sound?"
+    : "How musical was this clip?";
   const index = active.trials.findIndex((trial) => trial.rating == null);
   $("trial-count").textContent = `Clip ${index + 1} of ${active.trials.length}`;
   $("trial-progress").max = active.trials.length;
@@ -386,12 +410,11 @@ $("run-study").addEventListener("click", runStudy);
 
 $("rating-buttons").innerHTML = RATINGS.map(({ value, label }) =>
   `<button type="button" class="rating" data-rating="${value}" disabled><strong>${signed(value)}</strong><span>${label}</span></button>`).join("");
-$("start-round").addEventListener("click", () => {
-  const config = readConfig();
-  if (!config || activeRound()) return;
+
+function startBlindRound(makeRound) {
+  if (activeRound()) return;
   try {
-    const roundSeed = newSeed();
-    rounds.push(makeBlindRound({ ...config, seed: roundSeed }, roundSeed));
+    rounds.push(makeRound(newSeed()));
     saveRounds();
     listened = false;
     status("blind-status", storageAvailable ? "" : "Local storage is unavailable. Download your completed results before closing this page.", !storageAvailable);
@@ -399,6 +422,12 @@ $("start-round").addEventListener("click", () => {
   } catch (error) {
     status("blind-status", error.message, true);
   }
+}
+
+$("start-endings").addEventListener("click", () => startBlindRound(makeEndingRound));
+$("start-round").addEventListener("click", () => {
+  const config = readConfig();
+  if (config) startBlindRound((seed) => makeBlindRound({ ...config, seed }, seed));
 });
 $("discard-round").addEventListener("click", () => {
   const round = activeRound();
@@ -411,7 +440,7 @@ $("discard-round").addEventListener("click", () => {
   status("blind-status", storageAvailable
     ? "Unfinished round discarded."
     : "Round discarded for this visit. Local storage could not be updated.", !storageAvailable);
-  renderBlind({ advance: true });
+  renderBlind({ advance: true, returnTo: round.kind === "endings" ? "start-endings" : "start-round" });
 });
 $("play-clip").addEventListener("click", () => {
   const round = activeRound();
@@ -431,7 +460,7 @@ $("rating-buttons").addEventListener("click", (event) => {
   saveRounds();
   const message = !activeRound() ? "Round complete. Your ratings are ready below." : "";
   status("blind-status", storageAvailable ? message : "Local storage is unavailable. Download your completed results before closing this page.", !storageAvailable);
-  renderBlind({ advance: true });
+  renderBlind({ advance: true, returnTo: round.kind === "endings" ? "start-endings" : "start-round" });
 });
 
 updateRangeFields();
