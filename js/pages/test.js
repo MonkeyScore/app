@@ -103,9 +103,8 @@ export function mount(container) {
     <div class="config-bar" role="toolbar" aria-label="test configuration">
       <div class="config-section" data-section="presentation"></div><span class="divider section-divider"></span><div class="config-section" data-section="mode"></div>
     </div>
-    <div class="lesson-toolbar" hidden>
-      <button class="text-button" data-lesson-action="browse">${icon("lines")} Lessons</button>
-      <button class="text-button" data-lesson-action="exit">Exit lesson</button>
+    <div class="lesson-options" role="group" aria-label="Lesson options" hidden>
+      <button class="meta-pick" data-lesson-action="browse" aria-haspopup="dialog"${tipAttr("Browse lessons")}><span></span>${icon("chevron")}</button>
     </div>
     <section class="lesson-panel lesson-intro" aria-labelledby="lesson-intro-title" hidden></section>
     <div class="test-area">
@@ -137,7 +136,7 @@ export function mount(container) {
     staff: root.querySelector(".staff-wrap"),
     hint: root.querySelector(".input-hint"),
     results: root.querySelector(".results"),
-    lessonToolbar: root.querySelector(".lesson-toolbar"),
+    lessonOptions: root.querySelector(".lesson-options"),
     lessonIntro: root.querySelector(".lesson-intro"),
     lessonResult: root.querySelector(".lesson-result"),
     lessonCatalog: root.querySelector(".lesson-catalog"),
@@ -310,12 +309,6 @@ function onLessonClick(e) {
   switch (button.dataset.lessonAction) {
     case "browse": return openLessonCatalog(button);
     case "close": return els.lessonCatalog.close();
-    case "exit":
-      activeLesson = null;
-      renderConfig();
-      restart();
-      els.meta.querySelector('[data-pick="level"]').focus({ preventScroll: true });
-      return;
     case "start":
       els.lessonIntro.hidden = true;
       els.area.hidden = false;
@@ -404,10 +397,13 @@ function renderConfig() {
     };
   };
   const current = presentationOf(s);
+  const presentationButton = (value, label, iconName, active) =>
+    `<button class="text-button${active ? " active" : ""}" data-action="presentation" data-value="${value}" aria-pressed="${active}" aria-label="${label}">${icon(iconName)}${barLabel(label)}</button>`;
   const groups = [
     {
       id: "presentation",
-      html: PRESENTATIONS.map(([p, ic]) => `<button class="text-button${current === p ? " active" : ""}" data-action="presentation" data-value="${p}">${icon(ic)}${barLabel(p)}</button>`).join(""),
+      html: presentationButton("lessons", "Lessons", "lines", !!activeLesson) +
+        PRESENTATIONS.map(([p, ic]) => presentationButton(p, p, ic, !activeLesson && current === p)).join(""),
     },
   ];
   // How many notes at a time: memorized (memory) or heard in a row (ear).
@@ -438,7 +434,7 @@ function renderConfig() {
  */
 function markConfigWrap() {
   const { config, configPresentation: a, configMode: b } = els;
-  config.classList.toggle("wrapped", b.offsetTop > a.offsetTop + a.offsetHeight / 2);
+  config.classList.toggle("wrapped", !b.hidden && b.offsetTop > a.offsetTop + a.offsetHeight / 2);
   config.classList.remove("tight");
   if (SHORT_SCREEN.matches && config.scrollWidth > config.clientWidth + 1) config.classList.add("tight");
 }
@@ -533,8 +529,13 @@ async function onConfigClick(e) {
     pick.classList.remove("open");
   }
   if (btn.dataset.key) settings.set(btn.dataset.key, JSON.parse(btn.dataset.value));
-  else if (btn.dataset.action === "presentation") setPresentation(btn.dataset.value);
-  else if (btn.dataset.action === "custom-number") await askTestNumber(btn.dataset.setting);
+  else if (btn.dataset.action === "presentation") {
+    if (btn.dataset.value === "lessons") return selectLesson(continueLesson(loadLessonProgress()));
+    const leavingLesson = !!activeLesson;
+    activeLesson = null;
+    setPresentation(btn.dataset.value);
+    if (leavingLesson) scheduleRestart();
+  } else if (btn.dataset.action === "custom-number") await askTestNumber(btn.dataset.setting);
 }
 
 // ---- on-screen piano and input hint ----
@@ -962,11 +963,12 @@ function restart({ intro = false } = {}) {
   els.menu.hidden = true;
   els.area.hidden = showIntro;
   els.lessonIntro.hidden = !showIntro;
-  els.config.hidden = !!lesson;
-  els.lessonToolbar.hidden = !lesson;
+  els.configMode.hidden = !!lesson;
+  els.lessonOptions.hidden = !lesson;
   els.restart.hidden = showIntro;
   els.piano.hidden = !cfg.onScreenKeyboard;
   root.classList.toggle("lesson-active", !!lesson);
+  if (hadLesson !== !!lesson) renderConfig();
   if (lesson) keyboardInput.setOctave(octaveOf(lesson.low));
   else if (hadLesson) keyboardInput.setOctave(DEFAULT_OCTAVE[cfg.clef]);
   if (lesson || hadLesson) renderPiano();
@@ -993,7 +995,8 @@ const rangeTip = (cfg) => `range: leaps up to ${cfg.maxLeap === "any" ? "any siz
 function renderMeta() {
   const { cfg, fifths, minor, harmonic } = test;
   if (test.lesson) {
-    els.meta.innerHTML = `<span class="lesson-run-title">${test.lesson.lesson.title}</span><span class="lesson-detail">${keyName(fifths)}</span>`;
+    els.lessonOptions.querySelector("span").textContent = test.lesson.lesson.title;
+    els.meta.innerHTML = `<span class="lesson-detail">${keyName(fifths)}</span>`;
     return;
   }
   const clef = cfg.clef === "grand" ? "grand staff" : cfg.clef;
@@ -1039,10 +1042,6 @@ function onMetaClick(e) {
       return [
         { heading: "Ranked" },
         ...LEVELS.map((l) => ({ label: l.id, tip: l.text, active: current === l.id, run: () => applyLevel(l.id) })),
-        { divider: true },
-        { heading: "Lessons" },
-        { label: "Continue lesson", run: () => selectLesson(continueLesson(loadLessonProgress())) },
-        { label: "Browse lessons", run: () => openLessonCatalog(btn) },
         { divider: true },
         { label: "custom", tip: "your own settings (practice)", active: !current, run: restoreCustom },
       ];
@@ -1105,7 +1104,6 @@ function onInput(ev) {
   const before = engine.index;
   const out = engine.noteOn(ev.midi, ev.source, ev.time, input.isHeld);
   if (!out) return;
-  if (test.lesson) root.classList.add("lesson-focus");
   if (test.cfg.ear && !test.attack) stopEarPlayback(); // playing over the playback: stop it
   if (out.started) onStart();
   piano?.flash(ev.midi, out.correct ? "correct" : "error");

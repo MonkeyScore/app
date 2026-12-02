@@ -78,8 +78,8 @@ export function createPagedStaff(container, test, getLayout) {
       return line ? { line, k: index - line.startIndex } : null;
     };
     const placeCaret = (index) => {
-      const cur = locate(index);
-      lines.forEach((ln) => ln.handle.setCaret(ln === cur?.line ? cur.k : -1));
+      const cur = locate(index === engine.items.length ? index - 1 : index);
+      lines.forEach((ln) => ln.handle.setCaret(ln === cur?.line ? index - ln.startIndex : -1));
     };
     if (leavingFlash) lines[0].handle.setCaret(test.flashPause === "return" ? 0 : lines[0].count);
     else placeCaret(engine.index);
@@ -142,9 +142,12 @@ export function createPagedStaff(container, test, getLayout) {
 
     view = {
       update(prevIndex) {
-        if (hurry()) return;
         const prev = locate(prevIndex);
         prev?.line.handle.setState(prev.k, engine.states[prevIndex]);
+        if (hurry()) {
+          if (engine.index !== engine.items.length) return;
+          return prev ? placeCaret(engine.index) : draw();
+        }
         if (cfg.flash && !locate(engine.index)) return prev?.line.handle.setCaret(prev.k + 1);
         if (pageOf(engine.index) !== page && !cfg.flash) return changeLine(prev);
         placeCaret(engine.index);

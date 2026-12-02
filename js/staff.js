@@ -210,13 +210,15 @@ export function renderStaff(container, opts) {
     },
     /** Caret before item k; k = items.length puts it just after the last item; -1 hides it. */
     setCaret(k) {
-      const item = opts.items[k] ?? (k === opts.items.length ? opts.items[k - 1] : null);
+      const afterLast = k === opts.items.length;
+      const item = opts.items[afterLast ? k - 1 : k];
       if (!item) {
         caret.style.display = "none";
         caretShown = false;
         return;
       }
-      const transform = `translate(${r(slotLeft(k))}px, ${r(caretTop(item))}px)`;
+      const x = afterLast ? Math.min(slotLeft(k), lineEnd - (shape?.x ?? 0) - 0.2) : slotLeft(k);
+      const transform = `translate(${r(x)}px, ${r(caretTop(item))}px)`;
       fitCaret(item);
       if (caretShown) {
         caret.style.transform = transform;
@@ -263,8 +265,8 @@ export function renderStaff(container, opts) {
 // Caret shapes, drawn relative to (slot left, staff top line). span: extra height (grand staff: top of
 // treble to top of bass), so the caret covers both staves.
 function drawCaret(g, style, slot, ledgerLines, span = 0) {
-  // Returns { rect, y, height, pad (room kept around noteheads), underline } for fitting it to an item.
-  const shape = (attrs, pad, underline = false) => ({ rect: el("rect", attrs, g), y: attrs.y, height: attrs.height, pad, underline });
+  // Returns the shape's geometry so it can be fitted to an item and kept in view at the end.
+  const shape = (attrs, pad, underline = false) => ({ rect: el("rect", attrs, g), x: attrs.x, y: attrs.y, height: attrs.height, pad, underline });
   if (style === "line") return shape({ x: -0.1, y: -1, width: 0.2, height: 6 + span, rx: 0.1 }, 0.3);
   if (style === "block") return shape({ x: 0.2, y: -1.5, width: slot - 0.4, height: 7 + span, rx: 0.4 }, 0.5);
   if (style === "outline") return shape({ x: 0.25, y: -1.45, width: slot - 0.5, height: 6.9 + span, rx: 0.4, "stroke-width": 0.14 }, 0.45);

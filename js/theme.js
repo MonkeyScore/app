@@ -30,12 +30,21 @@ const luminance = (hex) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 
+function keyLabelColor(hex) {
+  const [r, g, b] = hexToRgb(hex).map((v) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? "#000000" : "#ffffff";
+}
+
 /** Piano key colors derived from the theme: white keys lighter and black keys darker than the background. */
 function pianoColors(t) {
-  if (luminance(t.bg) < 0.5) {
-    return { "--key-white": mix(t.text, t.bg, 0.3), "--key-white-label": t.bg, "--key-black": mix("#000000", t.bg, 0.35), "--key-black-label": t.sub };
-  }
-  return { "--key-white": mix("#ffffff", t.bg, 0.6), "--key-white-label": t.sub, "--key-black": mix(t.text, t.bg, 0.8), "--key-black-label": t.bg };
+  const dark = luminance(t.bg) < 0.5;
+  const white = dark ? mix(t.text, t.bg, 0.3) : mix("#ffffff", t.bg, 0.6);
+  const black = dark ? mix("#000000", t.bg, 0.35) : mix(t.text, t.bg, 0.8);
+  return { "--key-white": white, "--key-white-label": keyLabelColor(white), "--key-black": black, "--key-black-label": keyLabelColor(black) };
 }
 
 export const themeNames = () => Object.keys(THEMES);

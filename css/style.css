@@ -11,9 +11,9 @@
   --colorful-error-color: #ca4754;
   --colorful-error-extra-color: #7e2a33;
   --key-white: #5f6060;
-  --key-white-label: #323437;
+  --key-white-label: #ffffff;
   --key-black: #202224;
-  --key-black-label: #646669;
+  --key-black-label: #ffffff;
 
   --font: "Roboto Mono", monospace;
   --radius: 0.5rem;
@@ -176,48 +176,30 @@ a {
 }
 
 .lesson-active {
+  grid-template-rows: auto auto 1fr auto;
   gap: clamp(0.75rem, 2.5vh, 1.5rem);
 }
 
-:is(.config-bar, .lesson-toolbar, .lesson-panel, .lesson-piano-nav)[hidden],
+:is(.config-section, .lesson-options, .lesson-panel, .lesson-piano-nav)[hidden],
+.lesson-active .config-bar .section-divider,
+.lesson-active .config-section[data-section="presentation"] > .group:not([data-group="presentation"]),
 #app:has(.lesson-active) .test-restart-tip {
   display: none;
 }
 
-.lesson-toolbar {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  border-bottom: 1px solid var(--sub-alt-color);
+.lesson-options {
   font-size: 0.85rem;
-  transition: opacity 0.25s;
 }
 
-.lesson-focus .lesson-toolbar:not(:focus-within) {
-  opacity: 0;
-  pointer-events: none;
-}
-
-@media (hover: none) {
-  .lesson-focus .lesson-toolbar:not(:focus-within) {
-    opacity: 0.7;
-    pointer-events: auto;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lesson-toolbar {
-    transition: none;
-  }
-}
-
-.lesson-toolbar .text-button {
+.lesson-options .meta-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.5rem;
   color: var(--text-color);
 }
 
-.lesson-toolbar .text-button:hover {
+.lesson-options .meta-pick:hover {
   color: var(--main-color);
 }
 
@@ -315,14 +297,6 @@ a {
   line-height: 1.4;
   text-align: right;
   opacity: 1;
-}
-
-.lesson-run-title {
-  color: var(--text-color);
-}
-
-.lesson-active svg.staff .item.pending {
-  fill: var(--text-color);
 }
 
 .lesson-active .piano-wrap {
@@ -1765,8 +1739,20 @@ svg.staff .caret.shake > * {
   cursor: pointer;
 }
 
+.piano.interactive .key-label {
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
 .piano .key-name {
   opacity: 0.6;
+}
+
+.piano.interactive .key-name {
+  font-size: 0.75rem;
+  line-height: 1.1;
+  opacity: 1;
 }
 
 .piano .key.pressed {
@@ -2632,6 +2618,10 @@ svg.staff .caret.shake > * {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     align-items: center;
+  }
+
+  #app:has(#page[data-page="test"] > .lesson-active) {
+    grid-template-rows: auto auto 1fr;
   }
 
   #page[data-page="test"],
