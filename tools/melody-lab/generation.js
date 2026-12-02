@@ -1,6 +1,5 @@
-import {
-  diatonicOf, generateItems, keyAlter, leadingToneStep, midiOf, pitchFromDiatonic, resolveKey, staffRange,
-} from "../../js/music.js";
+import { diatonicOf, generateItems, midiOf, resolveKey } from "../../js/music.js";
+import { NOTE_WEIGHTS, singleNotePools, weightedNoteScore, weightedPick as draw } from "../../js/melody.js";
 
 export const ALGORITHMS = {
   random: "Random",
@@ -8,7 +7,7 @@ export const ALGORITHMS = {
   phrase: "Melodic phrases",
 };
 export const DEFAULT_WEIGHTS = {
-  steps: 1, tone: 1, resolution: 1, variety: 1, contour: 1, harmony: 0.6, motif: 0.7,
+  ...NOTE_WEIGHTS, contour: 1, harmony: 0.6, motif: 0.7,
 };
 export const GENERATOR_VERSION = 1;
 const CONTOURS = ["ascending", "descending", "arch", "wave"];
@@ -31,39 +30,7 @@ export function resolveOptions(config, seed) {
   return { ...options, maxLeap: maxLeap === "any" ? Infinity : maxLeap, ...resolveKey(keySignature, seeded(seed ^ 0xe948ab39)), chords: false };
 }
 
-export function legalNotes(options) {
-  const staves = options.clef === "grand" ? ["treble", "bass"] : [options.clef];
-  const [low, high] = options.midiRange ?? [0, 127];
-  const tonic = mod(4 * options.fifths + (options.minor || options.harmonic ? 5 : 0), 7);
-  const leading = options.harmonic ? leadingToneStep(options.fifths) : -1;
-  return Object.fromEntries(staves.map((staff) => {
-    const [bottom, top] = staffRange(staff, options.ledgerLines);
-    const notes = [];
-    for (let d = bottom; d <= top; d++) {
-      const { step } = pitchFromDiatonic(d);
-      const base = keyAlter(options.fifths, step) + Number(step === leading);
-      const accidentals = options.accidentals === "chromatic" ? (base === 0 ? [-1, 1] : [0]) : [];
-      for (const alter of [base, ...accidentals]) {
-        const pitch = pitchFromDiatonic(d, alter);
-        const midi = midiOf(pitch);
-        if (midi >= low && midi <= high) {
-          notes.push({ staff, pitch, d, midi, degree: mod(step - tonic, 7), inKey: alter === base });
-        }
-      }
-    }
-    return [staff, notes];
-  }));
-}
-
-function draw(rng, items, score) {
-  const weights = items.map((item) => Math.exp(score(item)));
-  let roll = rng() * weights.reduce((a, b) => a + b, 0);
-  for (const [i, weight] of weights.entries()) {
-    roll -= weight;
-    if (roll < 0) return items[i];
-  }
-  return items.at(-1);
-}
+export const legalNotes = singleNotePools;
 
 function contourHeight(shape, t) {
   switch (shape) {
@@ -90,27 +57,7 @@ function chooseStaff(rng, pools, history, lastByStaff, leap) {
 
 function noteScore(note, history, weights, plan, i) {
   const last = history.at(-1);
-  const before = history.at(-2);
-  const sameStaff = last?.staff === note.staff;
-  const interval = last ? Math.abs(note.d - last.d) : 0;
-  const motion = sameStaff ? (note.midi === last.midi ? -0.95 : interval <= 1 ? 1.1 : interval === 2 ? 0.35 : -0.13 * interval) : 0;
-  const stable = note.degree === 0 ? 0.48 : [2, 4].includes(note.degree) ? 0.28 : 0;
-  const tone = note.inKey ? stable : -1.65;
-  let resolution = 0;
-  if (last && note.inKey) {
-    const semitones = note.midi - last.midi;
-    if (!last.inKey && Math.abs(semitones) === 1) resolution += 0.75;
-    if (last.inKey && last.degree === 6 && note.degree === 0 && semitones === 1) resolution += 1.05;
-  }
-  if (sameStaff && before?.staff === note.staff) {
-    const leap = last.d - before.d;
-    if (Math.abs(leap) >= 3 && (note.d - last.d) * Math.sign(leap) === -1) resolution += 1.15;
-  }
-  const frequency = history.filter((other) => other.midi === note.midi).length;
-  const loop = history.length >= 3 && note.midi === before.midi && last.midi === history.at(-3).midi;
-  let score = weights.steps * motion + weights.tone * tone + weights.resolution * resolution;
-  score -= weights.variety * (0.23 * frequency + (loop ? 1 : 0));
-  if (last && !sameStaff) score -= Math.max(0, Math.abs(note.midi - last.midi) - 3) * 0.13;
+  let score = weightedNoteScore(note, history, weights);
   if (!plan) return score;
 
   const progress = i / Math.max(1, plan.length - 1);

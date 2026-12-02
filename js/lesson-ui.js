@@ -30,19 +30,17 @@ export function renderLessonCatalog(dialog, current) {
     </div>`;
 }
 
-export function renderLessonIntro(container, { lesson, intro, example, cfg }) {
+export function renderLessonInfo(dialog, { lesson, intro, example, cfg }) {
   const description = example.map(({ staff, notes }) => `${staff} ${notes.map(pitchName).join(" and ")}`).join(", ");
-  container.innerHTML = `
+  dialog.innerHTML = `
+    <button class="lesson-icon-button lesson-info-close" data-lesson-action="close-info" aria-label="Close lesson info" autofocus>${icon("close")}</button>
     <div class="lesson-heading">
       <span class="lesson-position">Lesson ${lessonNumber(lesson)} of ${LESSONS.length}</span>
-      <h1 id="lesson-intro-title" tabindex="-1">${lesson.title}</h1>
+      <h2 id="lesson-info-title">${lesson.title}</h2>
       <p>${intro}</p>
     </div>
     <div class="lesson-example" role="img" aria-label="Example. ${description}"></div>
-    <div class="lesson-actions">
-      <button class="button active" data-lesson-action="start">Start lesson ${icon("chevronRight")}</button>
-      <span class="lesson-detail">${keyName(cfg.keySignature)} · ${LESSON_LENGTH} prompts · no timer</span>
-    </div>`;
+    <span class="lesson-detail">${keyName(cfg.keySignature)} · ${LESSON_LENGTH} prompts · no timer</span>`;
 }
 
 export function drawLessonExample(container, run, staffSpace) {
@@ -59,18 +57,12 @@ export function renderLessonResult(container, run, clean, saved) {
   const { lesson } = run;
   const next = lessonAfter(lesson);
   const stars = lessonStars(clean);
-  const best = saved ? lessonStars(saved.bestClean) : null;
-  const nextThreshold = [12, 14, 16][stars];
   container.innerHTML = `
-    <div class="lesson-heading">
-      <span class="lesson-position">Lesson ${lessonNumber(lesson)} of ${LESSONS.length} · complete</span>
-      <h1 id="lesson-result-title" tabindex="-1">${lesson.title}</h1>
-    </div>
+    <h1 id="lesson-result-title" tabindex="-1">Lesson complete</h1>
     <div class="lesson-rating">
       ${starsHtml(stars)}
-      <strong>${clean} of ${LESSON_LENGTH} clean · ${stars} ${stars === 1 ? "star" : "stars"}</strong>
-      <p>${!saved ? "Debug run. Progress isn’t saved." : stars < 3 ? `${nextThreshold - clean} more clean ${nextThreshold - clean === 1 ? "prompt" : "prompts"} for ${stars + 1} ${stars === 0 ? "star" : "stars"}.` : "Every prompt played correctly on the first try."}</p>
-      ${best > stars ? `<p>Your best is ${best} ${best === 1 ? "star" : "stars"}.</p>` : ""}
+      <strong>${clean} of ${LESSON_LENGTH} clean</strong>
+      ${saved ? "" : '<p>Debug run. Progress isn’t saved.</p>'}
     </div>
     <div class="lesson-actions">
       <button class="button${stars === 0 || !next ? " active" : ""}" data-lesson-action="retry">${icon("restart")} Retry</button>

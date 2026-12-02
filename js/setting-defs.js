@@ -5,6 +5,13 @@ import { keySpecLabel } from "./music.js";
 const onOff = { false: "off", true: "on" };
 
 export const DEFS = {
+  // behavior
+  generation: {
+    title: "melodic generation",
+    icon: "note",
+    text: "Connect single notes or chords into short phrases in practice. Ranked presets always use Random generation.",
+    labels: { random: "off", melodic: "on" },
+  },
   // test bar
   mode: { title: "mode", icon: "note", text: "Kind of test." },
   notesCount: { title: "notes count", icon: "note", text: "Notes per test in notes mode." },
@@ -25,7 +32,8 @@ export const DEFS = {
     labels: onOff,
   },
   onScreenKeyboard: { title: "on-screen keyboard", icon: "piano", text: "Show a clickable piano under the staff. Works with touch too.", labels: onOff },
-  keyLabels: { title: "key labels", icon: "keyboard", text: "Show which computer key plays each note on the on-screen keyboard.", labels: onOff },
+  keyLabels: { title: "computer key labels", icon: "keyboard", text: "Show the computer-key shortcut on each mapped piano key.", labels: onOff },
+  pianoNoteNames: { title: "piano note names", icon: "font", text: "Label every key on the on-screen piano, or just the C at the start of each octave.", labels: { octaves: "C notes", all: "all notes" } },
 
   keyLights: {
     title: "key lights",

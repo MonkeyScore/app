@@ -132,7 +132,7 @@ const randInt = (rng, lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
 const pick = (rng, arr) => arr[Math.floor(rng() * arr.length)];
 
 // Chord shapes as diatonic offsets from the chord root: root position, then each inversion.
-const CHORD_SHAPES = {
+export const CHORD_SHAPES = {
   triads: [
     [0, 2, 4],
     [2, 4, 7],
@@ -185,7 +185,7 @@ export const chordSize = (rng, max, power = 1) => Math.min(max, 1 + Math.floor(r
 /**
  * @typedef {Pick<import("./settings.js").Settings, "clef" | "accidentals" | "ledgerLines" | "chords">
  *   & Partial<Pick<import("./settings.js").Settings, "chordStyle" | "maxChordNotes" | "chordPower">> & {
- *   fifths: number, maxLeap?: number, harmonic?: boolean, midiRange?: [number, number] | null,
+ *   fifths: number, maxLeap?: number, minor?: boolean, harmonic?: boolean, midiRange?: [number, number] | null,
  * }} GenerationOptions
  */
 

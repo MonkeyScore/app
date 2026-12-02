@@ -36,6 +36,11 @@ export function matchingLevel(cfg) {
   return LEVELS.find((level) => Object.entries(level.settings).every(([key, value]) => cfg[key] === value)) ?? null;
 }
 
+/** Resolve the global preference for a practice run under these notation settings. */
+export function generationFor(cfg) {
+  return cfg.generation === "melodic" && !matchingLevel(cfg) ? "melodic" : "random";
+}
+
 /** Why a test with these settings is or isn't ranked: { level, ranked, reason }. */
 export function rankStatus(cfg, { hints = false } = {}) {
   const level = matchingLevel(cfg);

@@ -14,7 +14,8 @@ import { audio } from "../audio.js";
 
 // Rows are setting keys (described in setting-defs.js) or custom renderers.
 const SECTIONS = [
-  { id: "input", title: "input", icon: "keyboard", rows: [midiRow, midiRangeRow, "fitRange", "keyLights", "keyLightChannel", "chordWindow", "ignoreOctave", "onScreenKeyboard", "keyLabels"] },
+  { id: "behavior", title: "behavior", icon: "gear", rows: ["generation"] },
+  { id: "input", title: "input", icon: "keyboard", rows: [midiRow, midiRangeRow, "fitRange", "keyLights", "keyLightChannel", "chordWindow", "ignoreOctave", "onScreenKeyboard", "keyLabels", "pianoNoteNames"] },
   { id: "sound", title: "sound", icon: "volume", rows: ["playOnPress", soundOutputRow, "instrument", volumeRow, "errorSound"] },
   // (clef, key, accidentals, leaps, ledger lines and chords are picked above the staff on the test page)
   { id: "appearance", title: "appearance", icon: "eye", rows: ["noteSize", "noteNames", "staffLines", "barLines", "caretStyle", paceCaretRow, "smoothCaret", "flipColors", "fontFamily"] },

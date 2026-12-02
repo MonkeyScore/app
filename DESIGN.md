@@ -105,6 +105,18 @@ Toggles (combine with notes / time / attack):
 
 ## Note generation
 
+- **Melodic practice**: the global setting applies to single notes and chords in custom runs. Melodic practice
+  joins short phrases centered around 15 notes, favors tonic endings for some phrases, and gives
+  extra weight to underused staff positions and pitches. Fixed-length tests plan the last phrase
+  within the test length. Time and Attack carry the phrase and leap history across refills.
+  MIDI fitting, written range, accidentals, and per-staff leap limits determine which notes can be drawn.
+  If no notes fit, the test asks the reader to adjust the settings. Single-note lesson drills
+  use the same musical preferences within their curated prompt pools when melodic practice is selected.
+  For chords, the highest voice carries the melody while the lowest note follows the per-staff leap limit.
+  Each prompt uses the selected chord style and density, with smaller voicings when the requested size cannot fit.
+  Ranked presets use random generation, and the global preference carries over to custom runs.
+  Melodic results have their own practice bests.
+
 - **Clef**: treble, bass, grand staff. Alto/tenor later.
 - **Grand staff**: alternating (one staff at a time) or both hands (notes on both staves at once).
 - **Range**: lowest / highest note, per staff.
@@ -217,7 +229,7 @@ Modeled on MonkeyType's account page, all from local data:
 Same long sectioned page with button groups, a search box (settings and theme names), a jump list and a
 back-to-top button once scrolled down:
 
-- **behavior**: (reserved) quick restart, test length defaults.
+- **behavior**: melodic generation.
 - **input**: MIDI device, chord window, keyboard octave, on-screen keyboard on/off.
 - **sound**: play notes you press (off / keyboard & screen / all), instrument, volume, error sound.
 - (no notation section: clef, key, accidentals, leaps, ledger lines and chords are picked above the staff)

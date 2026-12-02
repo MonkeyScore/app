@@ -11,9 +11,9 @@
   --colorful-error-color: #ca4754;
   --colorful-error-extra-color: #7e2a33;
   --key-white: #5f6060;
-  --key-white-label: #ffffff;
+  --key-white-label: var(--text-color);
   --key-black: #202224;
-  --key-black-label: #ffffff;
+  --key-black-label: var(--text-color);
 
   --font: "Roboto Mono", monospace;
   --radius: 0.5rem;
@@ -180,14 +180,16 @@ a {
   gap: clamp(0.75rem, 2.5vh, 1.5rem);
 }
 
-:is(.config-section, .lesson-options, .lesson-panel, .lesson-piano-nav)[hidden],
-.lesson-active .config-bar .section-divider,
-.lesson-active .config-section[data-section="presentation"] > .group:not([data-group="presentation"]),
+:is(.lesson-options, .lesson-panel, .lesson-piano-nav)[hidden],
 #app:has(.lesson-active) .test-restart-tip {
   display: none;
 }
 
 .lesson-options {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  max-width: 100%;
   font-size: 0.85rem;
 }
 
@@ -199,8 +201,20 @@ a {
   color: var(--text-color);
 }
 
-.lesson-options .meta-pick:hover {
+.lesson-options .meta-pick:hover,
+.lesson-icon-button:hover {
   color: var(--main-color);
+}
+
+.lesson-icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius);
+  color: var(--text-color);
+  font-size: 1.1rem;
 }
 
 .lesson-panel {
@@ -213,7 +227,8 @@ a {
   text-align: center;
 }
 
-.lesson-heading h1,
+.lesson-heading h2,
+.lesson-result h1,
 .lesson-catalog h2 {
   margin: 0;
   font-size: clamp(1.4rem, 4vw, 2.1rem);
@@ -221,11 +236,11 @@ a {
   line-height: 1.2;
 }
 
-.lesson-heading h1 {
+.lesson-heading h2 {
   margin-top: 0.35rem;
 }
 
-.lesson-heading h1:focus,
+.lesson-result h1:focus,
 .lesson-active .staff-wrap:focus {
   outline: none;
 }
@@ -243,6 +258,7 @@ a {
 }
 
 .lesson-example {
+  --staff-label-outline: var(--sub-alt-color);
   width: 100%;
   overflow: hidden;
   border-radius: var(--radius);
@@ -351,12 +367,8 @@ a {
   line-height: 1;
 }
 
-.lesson-catalog[open] {
-  display: flex;
-  flex-direction: column;
-  width: min(54rem, calc(100% - 1.5rem));
+:is(.lesson-info, .lesson-catalog)[open] {
   max-height: calc(100dvh - 1.5rem);
-  padding: 0;
   border: 1px solid var(--sub-color);
   border-radius: var(--radius);
   background: var(--bg-color);
@@ -364,8 +376,36 @@ a {
   box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.3);
 }
 
-.lesson-catalog::backdrop {
+:is(.lesson-info, .lesson-catalog)::backdrop {
   background: rgb(0 0 0 / 0.56);
+}
+
+.lesson-info[open] {
+  display: grid;
+  justify-items: center;
+  gap: 1.25rem;
+  width: min(42rem, calc(100% - 1.5rem));
+  padding: clamp(1rem, 4vw, 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  text-align: center;
+}
+
+.lesson-info .lesson-heading {
+  padding-inline: 1.4rem;
+}
+
+.lesson-info-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+}
+
+.lesson-catalog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(54rem, calc(100% - 1.5rem));
+  padding: 0;
 }
 
 .lesson-catalog-header {
@@ -541,8 +581,12 @@ a {
   max-width: 100%;
 }
 
-.config-bar.wrapped .section-divider {
+.config-section:empty {
   display: none;
+}
+
+.config-bar.wrapped .section-divider {
+  visibility: hidden;
 }
 
 .config-bar .group {
@@ -589,6 +633,11 @@ a {
   text-align: center;
   font-size: 0.85rem;
   margin-bottom: 1rem;
+}
+
+.test-range-empty {
+  margin: 2rem 0;
+  color: var(--text-color);
 }
 
 .staff-wrap {
@@ -664,6 +713,10 @@ svg.staff.flash-answer .item.pending:not(.shake) {
 svg.staff .note-name {
   font-family: var(--font);
   font-size: 0.95px; /* SVG user units = staff spaces */
+  stroke: var(--staff-label-outline, var(--bg-color));
+  stroke-width: 0.3px;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
 }
 
 svg.staff .item.correct {
@@ -1438,7 +1491,6 @@ body.focus-mode .restart-button {
 .meta-share {
   display: inline-flex;
   vertical-align: middle;
-  margin-left: 0.75rem;
   border-bottom: none;
 }
 
@@ -1739,10 +1791,31 @@ svg.staff .caret.shake > * {
   cursor: pointer;
 }
 
+.piano.interactive[data-note-names="all"] {
+  min-width: calc(var(--whites) * 2.25rem);
+}
+
+.piano.interactive .black {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.15rem;
+}
+
+.piano.interactive:not(.show-key-labels) .key-label,
+.piano.interactive[data-note-names="off"] .key-name,
+.piano.interactive[data-note-names="octaves"] .key-name:not(.octave-name) {
+  display: none;
+}
+
+.piano.interactive :is(.key-label, .key-name) {
+  font-weight: 400;
+  line-height: 1.1;
+}
+
 .piano.interactive .key-label {
   font-size: 0.875rem;
-  font-weight: 700;
-  line-height: 1.1;
+  min-height: 1.1em;
 }
 
 .piano .key-name {
@@ -1751,7 +1824,6 @@ svg.staff .caret.shake > * {
 
 .piano.interactive .key-name {
   font-size: 0.75rem;
-  line-height: 1.1;
   opacity: 1;
 }
 

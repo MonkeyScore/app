@@ -1,5 +1,6 @@
 // Lessons use curated prompt pools so the skill in the example always appears in the exercise.
 import { keyAlter, midiOf, STEP_NAMES } from "./music.js";
+import { melodyNote, weightedNoteScore, weightedPick } from "./melody.js";
 
 export const LESSON_LENGTH = 16;
 
@@ -174,8 +175,21 @@ function makeItem({ staff, prompt }, fifths) {
   };
 }
 
-/** @param {LessonGroup} group @param {() => number} rng @returns {LessonPrompt[]} */
-function drawGroup({ count, pool, maxLeap }, rng) {
+/** @param {LessonGroup} group @param {() => number} rng @param {number} fifths @param {boolean} melodic @returns {LessonPrompt[]} */
+function drawGroup({ count, pool, maxLeap }, rng, fifths, melodic) {
+  const notes = melodic ? new Map(pool.map((prompt) => [prompt, melodyNote(prompt.staff, makeItem(prompt, fifths).notes[0], fifths)])) : null;
+  const pick = (choices, previous, next, last = false) => {
+    if (!notes) return choices[Math.floor(rng() * choices.length)];
+    const history = previous.map((prompt) => notes.get(prompt));
+    return weightedPick(rng, choices, (prompt) => {
+      const note = notes.get(prompt);
+      const following = next && notes.get(next);
+      let score = weightedNoteScore(note, history);
+      if (following) score += 0.5 * weightedNoteScore(following, [note]);
+      if (last && note.inKey && note.degree === 0) score += 1.5;
+      return score;
+    });
+  };
   if (maxLeap) {
     // Visit every pitch, then add variation between pairs without exceeding the taught leap.
     const path = [...pool];
@@ -185,7 +199,7 @@ function drawGroup({ count, pool, maxLeap }, rng) {
     while (path.length < count) {
       const i = Math.floor(rng() * (path.length - 1));
       const between = pool.filter((item) => [path[i], path[i + 1]].every((neighbor) => Math.abs(position(item) - position(neighbor)) <= maxLeap));
-      path.splice(i + 1, 0, between[Math.floor(rng() * between.length)]);
+      path.splice(i + 1, 0, pick(between, path.slice(Math.max(0, i - 3), i + 1), path[i + 1]));
     }
     return path;
   }
@@ -193,17 +207,19 @@ function drawGroup({ count, pool, maxLeap }, rng) {
   const available = [];
   while (items.length < count) {
     if (!available.length) available.push(...pool);
-    const i = Math.floor(rng() * available.length);
+    const choice = pick(available, items, null, items.length === count - 1);
+    const i = available.indexOf(choice);
     items.push(available.splice(i, 1)[0]);
   }
   return items;
 }
 
-/** @param {LessonDefinition} lesson */
-export function createLessonRun(lesson, attempts = 0, rng = Math.random) {
+/** @param {LessonDefinition} lesson @param {import("./settings.js").Settings["generation"]} [generation] */
+export function createLessonRun(lesson, attempts = 0, rng = Math.random, generation = "random") {
   const variant = attempts % (lesson.fifths?.length ?? 1);
   const fifths = lesson.fifths?.[variant] ?? 0;
-  const groups = lesson.groups.map((part) => drawGroup(part, rng));
+  const melodic = generation === "melodic" && lesson.groups.every(({ pool }) => pool.every(({ prompt }) => !prompt.includes("+")));
+  const groups = lesson.groups.map((part) => drawGroup(part, rng, fifths, melodic));
   const prompts = lesson.alternate ? groups[0].flatMap((item, i) => [item, groups[1][i]]) : groups.flat();
   const items = prompts.map((item) => makeItem(item, fifths));
   const example = (lesson.examples?.[variant] ?? lesson.example).map((item) => makeItem(item, fifths));

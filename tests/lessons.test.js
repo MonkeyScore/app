@@ -68,6 +68,19 @@ test("key signature and capstone runs always include what they teach", () => {
   assert.deepEqual(new Set(accidentals), new Set([-1, 0, 1]));
 });
 
+test("melodic lesson drills keep their reading targets and chord lessons draw their original prompts", () => {
+  for (let seed = 0; seed < 12; seed++) {
+    const range = createLessonRun(lesson("second-ledger-line"), 0, random(seed), "melodic");
+    assert.ok(range.items.some(({ staff, notes }) => staff === "bass" && midiOf(notes[0]) === 36));
+    assert.ok(range.items.some(({ staff, notes }) => staff === "treble" && midiOf(notes[0]) === 84));
+    const written = createLessonRun(lesson("written-accidentals"), 0, random(seed), "melodic");
+    const accidentals = written.items.flatMap(({ notes }) => notes.filter(({ step, alter }) => alter !== keyAlter(1, step)).map(({ alter }) => alter));
+    assert.deepEqual(new Set(accidentals), new Set([-1, 0, 1]));
+    const capstone = lesson("grand-staff-challenge");
+    assert.deepEqual(createLessonRun(capstone, 0, random(seed), "melodic").items, createLessonRun(capstone, 0, random(seed)).items);
+  }
+});
+
 test("stars use clean prompts and progress keeps the best score after a retry", () => {
   const storage = new Map();
   globalThis.localStorage = { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) };

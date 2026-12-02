@@ -66,6 +66,21 @@ test("shared settings round-trip, presentation first", () => {
   settings.reset();
 });
 
+test("melodic generation stays global when switching presentations and applying shared settings", () => {
+  settings.reset();
+  presentation("ear");
+  presentation("default");
+  settings.set("generation", "melodic");
+  presentation("ear");
+  assert.equal(settings.get("generation"), "melodic");
+  const code = encodeSettings(["test", "notation"]);
+  assert.equal(Object.hasOwn(decodeSettings(code), "generation"), false);
+  const otherSettings = decodeSettings(encodeSettings(["test", "notation"], DEFAULTS));
+  applySettings(otherSettings);
+  assert.equal(settings.get("generation"), "melodic");
+  settings.reset();
+});
+
 test("Flash is off by default and uses the same batch and profile as Classic Memory", () => {
   settings.reset();
   presentation("memory");

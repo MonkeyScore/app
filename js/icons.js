@@ -25,6 +25,8 @@ const ICONS = {
       `<circle cx="12" cy="12" r="8.4" stroke-width="3.2" stroke-dasharray="3.2 3.4" stroke-linecap="butt"/><circle cx="12" cy="12" r="6.2"/><circle cx="12" cy="12" r="2.2"/>`,
     ),
   restart: () => stroked(`<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/>`),
+  info: () => stroked(`<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>`),
+  close: () => stroked(`<path d="m6 6 12 12M18 6 6 18"/>`),
   note: () => stroked(`<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>`),
   clock: () => stroked(`<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`),
   bolt: () => stroked(`<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>`),

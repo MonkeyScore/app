@@ -15,7 +15,7 @@ import { createPiano } from "../piano.js";
 import { renderResults } from "../results.js";
 import { applyLevel, LEVELS, matchingLevel, rankStatus, restoreCustom } from "../levels.js";
 import { LESSONS, continueLesson, lessonAfter, loadLessonProgress } from "../lessons.js";
-import { drawLessonExample, renderLessonCatalog, renderLessonIntro, renderLessonResult } from "../lesson-ui.js";
+import { drawLessonExample, renderLessonCatalog, renderLessonInfo, renderLessonResult } from "../lesson-ui.js";
 import { tipAttr } from "../tooltip.js";
 import { notify } from "../notify.js";
 import { audio } from "../audio.js";
@@ -58,11 +58,10 @@ const DEFAULT_OCTAVE = { treble: 4, bass: 2, grand: 3 }; // octave of the Z key 
 // Settings that need a new test vs. ones that only change how it looks.
 const RESTART_KEYS = new Set([
   "mode", "notesCount", "timeLimit", "attackSpeed", "chords", "memory", "ear", "memoryFlash", "flashDuration",
-  "clef", "keySignature", "accidentals", "ledgerLines", "maxChordNotes", "maxLeap", "chordStyle",
+  "clef", "keySignature", "accidentals", "ledgerLines", "maxChordNotes", "maxLeap", "chordStyle", "generation",
   "chordWindow", "ignoreOctave", "fitRange", "memoryBatch", "earBatch", "chordPower", "paceCaret", "paceCaretNpm", "keyLights", "keyLightChannel",
 ]);
 const REDRAW_KEYS = new Set(["noteSize", "caretStyle", "smoothCaret", "fontFamily", "staffLines", "noteNames", "barLines"]);
-const PIANO_KEYS = new Set(["onScreenKeyboard", "keyLabels", "clef", "ledgerLines"]);
 
 // Results-screen MIDI menu: white keys (any octave) act as buttons. Changes wait for C to restart.
 const MENU_LOCKOUT_MS = 1000; // ignore trailing notes from the exercise
@@ -95,18 +94,19 @@ let menuChange = false; // a settings change made from the MIDI menu keeps the r
 let activeLesson = null;
 const COMPACT_PIANO = matchMedia("(max-width: 540px)");
 const SHORT_SCREEN = matchMedia("(max-height: 500px)");
+const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)");
 
 export function mount(container) {
   root = document.createElement("div");
   root.className = "test-page";
   root.innerHTML = `
     <div class="config-bar" role="toolbar" aria-label="test configuration">
-      <div class="config-section" data-section="presentation"></div><span class="divider section-divider"></span><div class="config-section" data-section="mode"></div>
+      <div class="config-section" data-section="presentation"></div><div class="config-section" data-section="mode"></div>
     </div>
     <div class="lesson-options" role="group" aria-label="Lesson options" hidden>
       <button class="meta-pick" data-lesson-action="browse" aria-haspopup="dialog"${tipAttr("Browse lessons")}><span></span>${icon("chevron")}</button>
+      <button class="lesson-icon-button" data-lesson-action="info" aria-haspopup="dialog" aria-label="Lesson info"${tipAttr("Lesson info")}>${icon("info")}</button>
     </div>
-    <section class="lesson-panel lesson-intro" aria-labelledby="lesson-intro-title" hidden></section>
     <div class="test-area">
       <div class="test-top"><div class="test-counter"></div><div class="test-meta"></div></div>
       <div class="staff-wrap" tabindex="-1"></div>
@@ -124,6 +124,7 @@ export function mount(container) {
       <div class="piano-keys"></div>
     </div>
     <button class="restart-button" aria-label="restart test">${icon("restart")}</button>
+    <dialog class="lesson-info" aria-labelledby="lesson-info-title"></dialog>
     <dialog class="lesson-catalog" aria-labelledby="lesson-catalog-title"></dialog>`;
   container.appendChild(root);
   els = {
@@ -137,7 +138,7 @@ export function mount(container) {
     hint: root.querySelector(".input-hint"),
     results: root.querySelector(".results"),
     lessonOptions: root.querySelector(".lesson-options"),
-    lessonIntro: root.querySelector(".lesson-intro"),
+    lessonInfo: root.querySelector(".lesson-info"),
     lessonResult: root.querySelector(".lesson-result"),
     lessonCatalog: root.querySelector(".lesson-catalog"),
     menu: root.querySelector(".midi-menu"),
@@ -152,7 +153,9 @@ export function mount(container) {
   document.addEventListener("pointerdown", onOutside);
   els.meta.addEventListener("click", onMetaClick);
   root.addEventListener("click", onLessonClick);
-  els.lessonCatalog.addEventListener("keydown", (e) => e.stopPropagation());
+  for (const dialog of [els.lessonInfo, els.lessonCatalog]) {
+    dialog.addEventListener("keydown", (e) => e.stopPropagation());
+  }
   els.restart.addEventListener("click", (e) => {
     e.currentTarget.blur();
     restart();
@@ -163,7 +166,7 @@ export function mount(container) {
   resizeObserver = new ResizeObserver((entries) => {
     for (const { target } of entries) {
       if (target === els.staff) draw();
-      else if (target === els.lessonIntro) drawLessonIntro();
+      else if (target === els.lessonInfo) drawLessonInfo();
       else markConfigWrap();
     }
   });
@@ -171,7 +174,7 @@ export function mount(container) {
   resizeObserver.observe(els.config);
   resizeObserver.observe(els.configPresentation); // (their widths change as groups grow in or collapse)
   resizeObserver.observe(els.configMode);
-  resizeObserver.observe(els.lessonIntro);
+  resizeObserver.observe(els.lessonInfo);
 
   keyboardInput.setOctave(DEFAULT_OCTAVE[settings.get("clef")]);
   keyboardInput.attach();
@@ -190,7 +193,6 @@ export function mount(container) {
       renderMidiMenu();
     }),
     keyboardInput.onOctaveChange((octave) => {
-      if (!els.lessonIntro.hidden) return;
       notify(`keyboard: z = C${octave}`, { duration: 1500 });
       renderHint();
       if (test?.lesson && COMPACT_PIANO.matches) renderPiano();
@@ -206,7 +208,7 @@ export function mount(container) {
 
   renderConfig();
   renderPiano();
-  restart({ intro: !!activeLesson });
+  restart();
 }
 
 export function unmount() {
@@ -227,16 +229,19 @@ export function unmount() {
 }
 
 function onSetting(key) {
+  if (key === "onScreenKeyboard") return renderPiano();
+  if (key === "keyLabels") return piano?.setLabels(pianoLabels());
+  if (key === "pianoNoteNames") return piano?.setNoteNames(settings.get("pianoNoteNames"));
   if (activeLesson) {
-    if (key === "keyLabels") piano?.setLabels(pianoLabels());
+    if (key === "generation") return restart();
     if (REDRAW_KEYS.has(key)) {
-      drawLessonIntro();
+      drawLessonInfo();
       draw();
     }
     return;
   }
   if (key === "clef") keyboardInput.setOctave(DEFAULT_OCTAVE[settings.get("clef")]);
-  if (PIANO_KEYS.has(key)) renderPiano();
+  if (key === "clef" || key === "ledgerLines") renderPiano();
   if (RESTART_KEYS.has(key)) {
     renderConfig();
     if (menuChange) renderMidiMenu();
@@ -257,9 +262,10 @@ function scheduleRestart() {
 }
 
 const showingResults = () => !els.results.hidden || !els.lessonResult.hidden;
+const lessonDialogOpen = () => els.lessonInfo.open || els.lessonCatalog.open;
 
 function onKeyDown(e) {
-  if (isMenuOpen() || isPaletteOpen() || !els.lessonIntro.hidden) return;
+  if (isMenuOpen() || isPaletteOpen() || lessonDialogOpen()) return;
   if (test?.lesson && (e.key === "Tab" || e.code === "Space" || e.target.closest("button"))) return;
   if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
     e.preventDefault();
@@ -294,12 +300,12 @@ function selectLesson(lesson) {
   closeMenu();
   if (els.lessonCatalog.open) els.lessonCatalog.close();
   activeLesson = lesson;
-  restart({ intro: true });
-  els.lessonIntro.querySelector("h1").focus({ preventScroll: true });
+  restart();
+  els.staff.focus({ preventScroll: true });
 }
 
-function drawLessonIntro() {
-  if (!els.lessonIntro.hidden) drawLessonExample(els.lessonIntro, test.lesson, staffSpaceOf(settings.get("noteSize")));
+function drawLessonInfo() {
+  if (els.lessonInfo.open) drawLessonExample(els.lessonInfo, test.lesson, staffSpaceOf(settings.get("noteSize")));
 }
 
 function onLessonClick(e) {
@@ -309,14 +315,13 @@ function onLessonClick(e) {
   switch (button.dataset.lessonAction) {
     case "browse": return openLessonCatalog(button);
     case "close": return els.lessonCatalog.close();
-    case "start":
-      els.lessonIntro.hidden = true;
-      els.area.hidden = false;
-      els.restart.hidden = false;
-      renderPiano();
-      draw();
-      els.staff.focus({ preventScroll: true });
+    case "info":
+      button.focus({ preventScroll: true });
+      renderLessonInfo(els.lessonInfo, test.lesson);
+      els.lessonInfo.showModal();
+      drawLessonInfo();
       return;
+    case "close-info": return els.lessonInfo.close();
     case "retry":
       restart();
       els.staff.focus({ preventScroll: true });
@@ -396,35 +401,41 @@ function renderConfig() {
         </span>`,
     };
   };
-  const current = presentationOf(s);
+  const current = activeLesson ? "lessons" : presentationOf(s);
   const presentationButton = (value, label, iconName, active) =>
     `<button class="text-button${active ? " active" : ""}" data-action="presentation" data-value="${value}" aria-pressed="${active}" aria-label="${label}">${icon(iconName)}${barLabel(label)}</button>`;
-  const groups = [
+  const presentationGroups = [
     {
       id: "presentation",
-      html: presentationButton("lessons", "Lessons", "lines", !!activeLesson) +
-        PRESENTATIONS.map(([p, ic]) => presentationButton(p, p, ic, !activeLesson && current === p)).join(""),
+      html: presentationButton("lessons", "Lessons", "lines", current === "lessons") +
+        PRESENTATIONS.map(([p, ic]) => presentationButton(p, p, ic, current === p)).join(""),
     },
   ];
   // How many notes at a time: memorized (memory) or heard in a row (ear).
-  if (s.memory) {
-    groups.push(labeledPick("memoryBatch", "note", "memory batch size"));
-    groups.push({
+  if (current === "memory") {
+    presentationGroups.push(labeledPick("memoryBatch", "note", "memory batch size"));
+    presentationGroups.push({
       id: "memoryFlash",
       html: `<button class="text-button${s.memoryFlash ? " active" : ""}" role="switch" aria-label="flash" aria-checked="${s.memoryFlash}" data-key="memoryFlash" data-value="${!s.memoryFlash}"${tipAttr("flash preview")}>${icon("bolt")}<span>flash</span></button>`,
     });
-    if (s.memoryFlash) groups.push(labeledPick("flashDuration", "clock", "flash preview duration"));
-  } else if (s.ear) {
-    groups.push(labeledPick("earBatch", "note", "ear group size"));
+    if (s.memoryFlash) presentationGroups.push(labeledPick("flashDuration", "clock", "flash preview duration"));
+  } else if (current === "ear") {
+    presentationGroups.push(labeledPick("earBatch", "note", "ear group size"));
   }
-  // Second section (wraps to its own row as a whole when the bar doesn't fit on one): mode and length.
-  syncGroups(els.configPresentation, groups);
-  groups.length = 0;
-  const modes = testModes(s);
-  groups.push({ id: "modes", html: MODES.map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode, !modes.includes(mode))).join("") });
-  const valueKey = MODE_VALUE_KEYS[s.mode];
-  if (valueKey) groups.push(labeledPick(valueKey, MODE_ICONS[s.mode], TEST_NUMBERS[valueKey].title));
-  syncGroups(els.configMode, groups);
+  const modeGroups = [];
+  if (current !== "lessons") {
+    const modes = testModes(s);
+    modeGroups.push({
+      id: "modes",
+      html: `<span class="divider section-divider"></span>` +
+        MODES.map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode, !modes.includes(mode))).join(""),
+    });
+    const valueKey = MODE_VALUE_KEYS[s.mode];
+    if (valueKey) modeGroups.push(labeledPick(valueKey, MODE_ICONS[s.mode], TEST_NUMBERS[valueKey].title));
+  }
+  const animate = els.configPresentation.childElementCount > 0 && !REDUCED_MOTION.matches;
+  syncGroups(els.configPresentation, presentationGroups, animate);
+  syncGroups(els.configMode, modeGroups, animate);
   markConfigWrap();
 }
 
@@ -434,20 +445,20 @@ function renderConfig() {
  */
 function markConfigWrap() {
   const { config, configPresentation: a, configMode: b } = els;
-  config.classList.toggle("wrapped", !b.hidden && b.offsetTop > a.offsetTop + a.offsetHeight / 2);
+  config.classList.toggle("wrapped", b.childElementCount > 0 && b.offsetTop > a.offsetTop + a.offsetHeight / 2);
   config.classList.remove("tight");
   if (SHORT_SCREEN.matches && config.scrollWidth > config.clientWidth + 1) config.classList.add("tight");
 }
 
-const GROUP_MS = 260;
-const GROUP_EASING = "cubic-bezier(0.3, 0, 0.2, 1)";
+const GROUP_MOTION = { duration: 260, easing: "cubic-bezier(0.3, 0, 0.2, 1)" };
+const COLLAPSED_GROUP = { width: "0px", opacity: "0" };
+const groupFrame = (el) => ({ width: `${el.getBoundingClientRect().width}px`, opacity: getComputedStyle(el).opacity });
 
 /**
- * Update the test bar group by group: changed groups update in place, new ones grow in from zero
- * width and removed ones collapse, so the rest slide to their new places instead of jumping.
+ * Each section supplies its current groups. Animate changes to their width and opacity so any
+ * option added to or removed from a presentation follows the same transition.
  */
-function syncGroups(container, groups) {
-  const animate = container.querySelector(".group:not([data-leaving])") !== null;
+function syncGroups(container, groups, animate) {
   const live = new Map();
   const leaving = new Map();
   for (const el of container.children) (el.dataset.leaving ? leaving : live).set(el.dataset.group, el);
@@ -456,43 +467,53 @@ function syncGroups(container, groups) {
   // Collapse groups that are no longer wanted (removed when done, or after a timeout as a fallback).
   for (const [id, el] of live) {
     if (wanted.has(id)) continue;
+    if (!animate) {
+      el.remove();
+      continue;
+    }
+    const from = groupFrame(el);
+    el.groupAnimation?.cancel();
     el.dataset.leaving = "1";
-    const remove = () => el.dataset.leaving && el.remove();
-    el.collapse = el.animate([{ width: `${el.offsetWidth}px`, opacity: 1 }, { width: "0px", opacity: 0 }], { duration: GROUP_MS, easing: GROUP_EASING, fill: "forwards" });
-    el.collapse.finished.then(remove).catch(() => {});
-    setTimeout(remove, GROUP_MS + 100);
+    el.inert = true;
+    const collapse = el.animate([from, COLLAPSED_GROUP], { ...GROUP_MOTION, fill: "forwards" });
+    el.groupAnimation = collapse;
+    const remove = () => { if (el.groupAnimation === collapse) el.remove(); };
+    collapse.finished.then(remove).catch(() => {});
+    setTimeout(remove, GROUP_MOTION.duration + 100);
   }
 
   let prev = null;
   groups.forEach((g, i) => {
     const html = (i > 0 ? `<span class="divider"></span>` : "") + g.html;
-    let el = live.get(g.id);
-    let grow = false;
-    if (!el && leaving.has(g.id)) {
-      // Wanted again while collapsing: bring it back instead of adding a second copy.
-      el = leaving.get(g.id);
-      el.collapse?.cancel();
-      delete el.dataset.leaving;
-    }
+    let el = live.get(g.id) ?? leaving.get(g.id);
+    const returning = leaving.has(g.id);
+    const changed = el?.dataset.html !== html;
+    const from = animate && (changed || returning) ? (el ? groupFrame(el) : COLLAPSED_GROUP) : null;
     if (!el) {
       el = document.createElement("div");
       el.className = "group";
       el.dataset.group = g.id;
-      grow = animate;
     }
-    if (el.dataset.html !== html) {
-      const previousWidth = el.querySelector(".number-pick") ? el.offsetWidth : 0;
+    if (changed || returning) {
+      el.groupAnimation?.cancel();
+      el.groupAnimation = null;
+    }
+    if (returning) {
+      el.inert = false;
+      delete el.dataset.leaving;
+    }
+    if (changed) {
       el.innerHTML = html;
       el.dataset.html = html;
-      if (previousWidth && previousWidth !== el.offsetWidth) {
-        el.animate([{ width: `${previousWidth}px` }, { width: `${el.offsetWidth}px` }], { duration: GROUP_MS, easing: GROUP_EASING });
-      }
     }
     // Place after the previous group, leaving collapsing groups where they are.
     let after = prev ? prev.nextElementSibling : container.firstElementChild;
     while (after && after !== el && after.dataset.leaving) after = after.nextElementSibling;
     if (after !== el) container.insertBefore(el, after);
-    if (grow) el.animate([{ width: "0px", opacity: 0 }, { width: `${el.offsetWidth}px`, opacity: 1 }], { duration: GROUP_MS, easing: GROUP_EASING });
+    if (from) {
+      const to = groupFrame(el);
+      if (from.width !== to.width || from.opacity !== to.opacity) el.groupAnimation = el.animate([from, to], GROUP_MOTION);
+    }
     prev = el;
   });
 }
@@ -556,9 +577,9 @@ function renderPiano() {
   piano = null;
   const s = settings.all();
   const lesson = test?.lesson;
-  els.piano.hidden = !(lesson || s.onScreenKeyboard) || showingResults() || !els.lessonIntro.hidden;
+  els.piano.hidden = !s.onScreenKeyboard || showingResults();
   els.pianoNav.hidden = true;
-  if (lesson ? els.piano.hidden : !s.onScreenKeyboard) return;
+  if (!s.onScreenKeyboard) return;
 
   let low, high;
   if (lesson) {
@@ -584,6 +605,7 @@ function renderPiano() {
     onUp: (midi) => input.noteOff(midi, "screen"),
   });
   piano.setLabels(pianoLabels());
+  piano.setNoteNames(s.pianoNoteNames);
 }
 
 function renderHint() {
@@ -936,7 +958,8 @@ function disposeRun() {
   view = null;
 }
 
-function restart({ intro = false } = {}) {
+function restart() {
+  if (els.lessonInfo.open) els.lessonInfo.close();
   resultChartObserver?.disconnect();
   resultChartObserver = null;
   disposeRun();
@@ -957,15 +980,12 @@ function restart({ intro = false } = {}) {
     });
   }
 
-  const showIntro = !!lesson && intro;
   els.results.hidden = true;
   els.lessonResult.hidden = true;
   els.menu.hidden = true;
-  els.area.hidden = showIntro;
-  els.lessonIntro.hidden = !showIntro;
-  els.configMode.hidden = !!lesson;
+  els.area.hidden = false;
   els.lessonOptions.hidden = !lesson;
-  els.restart.hidden = showIntro;
+  els.restart.hidden = false;
   els.piano.hidden = !cfg.onScreenKeyboard;
   root.classList.toggle("lesson-active", !!lesson);
   if (hadLesson !== !!lesson) renderConfig();
@@ -976,9 +996,8 @@ function restart({ intro = false } = {}) {
   root.classList.remove("running");
   renderCounter();
   renderHint();
-  if (showIntro) {
-    renderLessonIntro(els.lessonIntro, lesson);
-    drawLessonIntro();
+  if (!test.engine.items.length) {
+    draw();
     updateLights();
     return;
   }
@@ -1028,7 +1047,7 @@ function renderMeta() {
   }
   els.meta.innerHTML =
     picks.map((p) => `<button class="meta-pick${p.cls ? ` ${p.cls}` : ""}" data-pick="${p.pick}"${tipAttr(p.tip)}>${p.html}</button>`).join(" · ") +
-    `<button class="meta-pick meta-share" data-action="share" aria-label="share settings"${tipAttr("share settings")}>${icon("share")}</button>`;
+    ` · <button class="meta-pick meta-share" data-action="share" aria-label="share settings"${tipAttr("share settings")}>${icon("share")}</button>`;
 }
 
 function onMetaClick(e) {
@@ -1062,7 +1081,7 @@ function onMetaClick(e) {
     }));
   }
   if (key === "chords") {
-    // single notes, or chords ▸ with columns for density, style and size (any pick turns chords on)
+    // Chord density, style and size are available in a side panel; any pick turns chords on.
     const pick = (k, v) => () => {
       settings.set(k, v);
       settings.set("chords", true);
@@ -1093,8 +1112,9 @@ function onInput(ev) {
     piano?.setPressed(ev.midi, false);
     return;
   }
+  if (lessonDialogOpen()) return;
   piano?.setPressed(ev.midi, true);
-  if (isPaletteOpen() || els.lessonCatalog.open || !els.lessonIntro.hidden) return;
+  if (isPaletteOpen()) return;
   if (showingResults()) return onMenuNote(ev);
   const engine = test?.engine;
   if (!engine || engine.state === "done" || test.flashPause) return;
@@ -1301,11 +1321,21 @@ function renderCounter() {
 
 function exitFocusMode() {
   document.body.classList.remove("focus-mode");
-  root?.classList.remove("lesson-focus");
 }
 
 function draw() {
   if (!test) return;
+  if (!test.engine.items.length) {
+    if (!els.staff.querySelector("[role=status]")) {
+      const message = document.createElement("p");
+      message.className = "test-range-empty";
+      message.setAttribute("role", "status");
+      message.textContent = "No notes fit this key, clef, and MIDI range. Try another clef, more ledger lines, or turn off fit notes to keyboard.";
+      els.staff.style.minHeight = "";
+      els.staff.replaceChildren(message);
+    }
+    return;
+  }
   if (!test.attack) return view.draw();
   if (!els.staff.clientWidth) return;
   const s = settings.all();

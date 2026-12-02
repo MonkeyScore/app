@@ -33,7 +33,7 @@ const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const round = (v) => Math.round(v);
 const modeLabel = (r) => `${r.mode}${r.value != null ? ` ${r.value}` : ""}`;
 const info = (r) =>
-  [r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", r.accidentals === "chromatic" && "chromatic", r.memory && "memory", r.ear && "ear", r.flash && `flash ${r.memoryBatch} · ${r.flashDuration / 1000}s`]
+  [r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", r.generation === "melodic" && "melodic", r.accidentals === "chromatic" && "chromatic", r.memory && "memory", r.ear && "ear", r.flash && `flash ${r.memoryBatch} · ${r.flashDuration / 1000}s`]
     .filter(Boolean)
     .join(" · ");
 
@@ -107,7 +107,7 @@ function summaryCard(stats) {
 }
 
 /**
- * Personal bests: one row per ranked level, plus "practice" (any other settings), for the ranked lengths.
+ * Personal bests by ranked level or practice generator, for the ranked lengths.
  */
 function bestsCard() {
   const pbs = loadPbs();
@@ -119,11 +119,13 @@ function bestsCard() {
     if (!pb?.[metric]) return `<div class="pb-cell"><div class="pb-label">${label}</div><div class="pb-value">-</div><div class="pb-acc">-</div></div>`;
     return `<div class="pb-cell"${tipAttr(`${pb[metric]} ${metric} · ${pb.acc}% acc · ${formatDate(pb.date)}`)}><div class="pb-label">${label}</div><div class="pb-value">${pb[metric]}</div><div class="pb-acc">${pb.acc}%</div></div>`;
   };
-  const rows = [...LEVELS.map((l) => l.id), "practice"].map(
-    (group) => `
+  const groups = [...LEVELS.map(({ id }) => ({ id, label: `${icon("crown")}${id}` })),
+    { id: "practice", label: "practice" }, { id: "melodic", label: "melodic practice" }];
+  const rows = groups.map(
+    ({ id, label }) => `
       <div class="pb-row">
-        <div class="pb-mode">${group === "practice" ? "practice" : `${icon("crown")}${group}`}</div>
-        <div class="pb-cells">${columns.map(([mode, value, label]) => cell(group, mode, value, label)).join("")}</div>
+        <div class="pb-mode">${label}</div>
+        <div class="pb-cells">${columns.map(([mode, value, title]) => cell(id, mode, value, title)).join("")}</div>
       </div>`,
   );
   return `<section class="stats-card pbs"><div class="pb-title">personal bests <span>ranked levels use fixed settings; everything else is practice</span></div>${rows.join("")}</section>`;
@@ -324,11 +326,11 @@ function onClick(e) {
 
 function exportCsv() {
   const rows = filtered(loadResults());
-  const header = ["date", "mode", "length", "npm", "acc", "consistency", "seconds", "notes", "score", "clef", "key", "accidentals", "chords", "memory", "ear", "flash", "flash_batch", "flash_preview_ms"];
+  const header = ["date", "mode", "length", "npm", "acc", "consistency", "seconds", "notes", "score", "clef", "key", "accidentals", "chords", "memory", "ear", "flash", "flash_batch", "flash_preview_ms", "generation"];
   const csv = [header.join(",")]
     .concat(
       rows.map((r) =>
-        [new Date(r.date).toISOString(), r.mode, r.value ?? "", r.npm, r.acc, r.consistency ?? "", r.seconds ?? "", r.notes ?? "", r.score ?? "", r.clef ?? "", r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : "", r.accidentals ?? "", !!r.chords, !!r.memory, !!r.ear, !!r.flash, r.flash ? r.memoryBatch : "", r.flashDuration ?? ""]
+        [new Date(r.date).toISOString(), r.mode, r.value ?? "", r.npm, r.acc, r.consistency ?? "", r.seconds ?? "", r.notes ?? "", r.score ?? "", r.clef ?? "", r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : "", r.accidentals ?? "", !!r.chords, !!r.memory, !!r.ear, !!r.flash, r.flash ? r.memoryBatch : "", r.flashDuration ?? "", r.generation ?? "random"]
           .map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : v))
           .join(","),
       ),

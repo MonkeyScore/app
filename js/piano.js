@@ -13,7 +13,7 @@ export function whiteRange(low, high) {
 
 /**
  * opts: { low, high, interactive, onDown(midi), onUp(midi) }
- * Returns { el, keys: Map(midi -> element), setPressed, flash, setLabels, destroy }
+ * Returns { el, keys: Map(midi -> element), setPressed, flash, setLabels, setNoteNames, destroy }
  */
 export function createPiano(container, opts) {
   const [low, high] = whiteRange(opts.low, opts.high);
@@ -24,11 +24,20 @@ export function createPiano(container, opts) {
   for (let m = low; m <= high; m++) if (!isBlack(m)) whites.push(m);
   el.style.setProperty("--whites", whites.length);
 
+  const labelsHtml = (midi) => {
+    const octave = midi % 12 === 0;
+    const name = opts.interactive || octave
+      ? `<span class="key-name${octave ? " octave-name" : ""}">${pitchName(pitchFromMidi(midi))}</span>`
+      : "";
+    const shortcut = '<span class="key-label"></span>';
+    return opts.interactive ? name + shortcut : shortcut + name;
+  };
+
   whites.forEach((m) => {
     const key = document.createElement("div");
     key.className = "key white";
     key.dataset.midi = m;
-    key.innerHTML = `<span class="key-label"></span>${m % 12 === 0 ? `<span class="key-name">C${m / 12 - 1}</span>` : ""}`;
+    key.innerHTML = labelsHtml(m);
     el.appendChild(key);
     keys.set(m, key);
   });
@@ -38,7 +47,7 @@ export function createPiano(container, opts) {
     key.className = "key black";
     key.dataset.midi = m;
     key.style.left = `${(whites.indexOf(m - 1) + 1) * (100 / whites.length)}%`;
-    key.innerHTML = `<span class="key-label"></span>`;
+    key.innerHTML = labelsHtml(m);
     el.appendChild(key);
     keys.set(m, key);
   }
@@ -80,7 +89,11 @@ export function createPiano(container, opts) {
       key.classList.add(`flash-${kind}`);
     },
     setLabels(labels) {
+      el.classList.toggle("show-key-labels", !!labels);
       for (const [midi, key] of keys) key.querySelector(".key-label").textContent = labels?.get(midi) ?? "";
+    },
+    setNoteNames(mode) {
+      el.dataset.noteNames = mode;
     },
     destroy() {
       for (const midi of pointers.values()) opts.onUp?.(midi);

@@ -57,7 +57,9 @@ test("current-configuration comparisons distinguish notation and keep earlier hi
   assert.deepEqual(loadResults()[0], legacy);
   assert.deepEqual(loadResults().filter((r) => r.notation === notationKey(cfg)).map((r) => r.npm), [60]);
   assert.notEqual(configKey(cfg), configKey({ ...cfg, keySignature: "random" }));
+  assert.notEqual(configKey(cfg), configKey({ ...cfg, generation: "melodic" }));
   assert.equal(createTestRun({ ...cfg, paceCaret: "average" }).pace, 60);
+  assert.equal(createTestRun({ ...cfg, generation: "melodic", paceCaret: "average" }).pace, null);
 });
 
 test("staff views use the same batch boundaries and reveal rules", () => {

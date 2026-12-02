@@ -17,6 +17,8 @@ export const NOTATION_KEYS = /** @type {const} */ (["clef", "keySignature", "acc
 
 // Allowed values per setting. The first-listed default lives in DEFAULTS.
 export const OPTIONS = /** @type {const} */ ({
+  // behavior
+  generation: ["random", "melodic"],
   // test config bar
   mode: ["notes", "time", "attack", "zen"],
   notesCount: [8, 16, 32, 64],
@@ -32,6 +34,7 @@ export const OPTIONS = /** @type {const} */ ({
   fitRange: [false, true],
   onScreenKeyboard: [false, true],
   keyLabels: [false, true],
+  pianoNoteNames: ["off", "octaves", "all"],
   // sound
   playOnPress: ["off", "nomidi", "all"],
   soundOutput: ["browser", "midi"],
@@ -114,6 +117,7 @@ const presetDefaults = /** @type {Record<PresetKey, readonly number[]>} */ (Obje
 
 /** @type {Settings} */
 export const DEFAULTS = {
+  generation: "random",
   mode: "notes",
   notesCount: 16,
   timeLimit: 30,
@@ -127,6 +131,7 @@ export const DEFAULTS = {
   fitRange: true,
   onScreenKeyboard: false,
   keyLabels: true,
+  pianoNoteNames: "octaves",
   playOnPress: "nomidi",
   soundOutput: "browser",
   keyLights: "off",

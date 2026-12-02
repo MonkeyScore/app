@@ -2,9 +2,10 @@
 import { TestEngine } from "./engine.js";
 import { bestKey, configKey, loadPbs, loadResults, recordPlayTime, recordTestStart, saveResult } from "./history.js";
 import { createLessonRun, LESSON_LENGTH, loadLessonProgress, saveLessonProgress } from "./lessons.js";
-import { rankStatus } from "./levels.js";
+import { generationFor, rankStatus } from "./levels.js";
 import { midiRange } from "./midi-range.js";
 import { generateItems, resolveKey } from "./music.js";
+import { createMelodicStream } from "./melody.js";
 import { computeResults } from "./results.js";
 import { isFlash } from "./settings.js";
 import { groupSize, wholeGroups } from "./test-groups.js";
@@ -107,11 +108,14 @@ function runTimers() {
  */
 export function createTestRun(config, lessonDefinition) {
   const cfg = { ...config, flash: false };
-  const lesson = lessonDefinition ? createLessonRun(lessonDefinition, loadLessonProgress()[lessonDefinition.id]?.attempts) : null;
+  const lesson = lessonDefinition
+    ? createLessonRun(lessonDefinition, loadLessonProgress()[lessonDefinition.id]?.attempts, Math.random, cfg.generation)
+    : null;
   if (lesson) Object.assign(cfg, lesson.cfg, {
     mode: "notes", notesCount: LESSON_LENGTH, memory: false, ear: false, ignoreOctave: "off", fitRange: false,
-    keyLights: "off", paceCaret: "off", onScreenKeyboard: true,
+    keyLights: "off", paceCaret: "off",
   });
+  else cfg.generation = generationFor(cfg);
   cfg.flash = isFlash(cfg);
   const { fifths, minor, harmonic } = resolveKey(cfg.keySignature);
   const range = cfg.fitRange && midiRange.isKnown() ? midiRange.get() : null;
@@ -119,6 +123,7 @@ export function createTestRun(config, lessonDefinition) {
   const genOpts = {
     clef: cfg.clef,
     fifths,
+    minor,
     harmonic,
     accidentals: cfg.accidentals,
     ledgerLines: cfg.ledgerLines,
@@ -129,13 +134,18 @@ export function createTestRun(config, lessonDefinition) {
     chordPower: cfg.chordPower,
     midiRange: range ? [range.low, range.high] : null,
   };
+  const length = cfg.mode === "notes" ? wholeGroups(cfg.notesCount, groupSize(cfg)) : Infinity;
+  const melodic = !lesson && cfg.generation === "melodic";
+  const stream = melodic ? createMelodicStream(genOpts, { length }) : null;
+  /** @param {number} count */
+  const generate = (count) => melodic ? stream?.take(count) ?? [] : generateItems(count, genOpts);
   const engine = new TestEngine({
-    items: lesson?.items ?? generateItems(cfg.mode === "notes" ? wholeGroups(cfg.notesCount, groupSize(cfg)) : 100, genOpts),
+    items: lesson?.items ?? generate(cfg.mode === "notes" ? length : 100),
     mode: cfg.mode,
     chordWindow: cfg.chordWindow,
     ignoreOctave: cfg.ignoreOctave,
     isOutsideMidiRange: lesson ? null : (midi) => midiRange.isOutside(midi),
-    generateMore: cfg.mode === "notes" ? null : (count) => generateItems(count, genOpts),
+    generateMore: cfg.mode === "notes" || (melodic && !stream) ? null : generate,
   });
   const attack = cfg.mode === "attack"
     ? { lives: ATTACK_LIVES, startNpm: cfg.attackSpeed, npm: cfg.attackSpeed, peak: cfg.attackSpeed, distance: null, last: 0 }
