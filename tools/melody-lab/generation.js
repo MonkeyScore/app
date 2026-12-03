@@ -1,15 +1,17 @@
 import { diatonicOf, generateItems, midiOf, resolveKey } from "../../js/music.js";
 import { NOTE_WEIGHTS, singleNotePools, weightedNoteScore, weightedPick as draw } from "../../js/melody.js";
+import { createChordBatches } from "./chord-batches.js";
 
 export const ALGORITHMS = {
   random: "Random",
+  batches: "Chord batches",
   weighted: "Weighted notes",
   phrase: "Melodic phrases",
 };
 export const DEFAULT_WEIGHTS = {
   ...NOTE_WEIGHTS, contour: 1, harmony: 0.6, motif: 0.7,
 };
-export const GENERATOR_VERSION = 1;
+export const GENERATOR_VERSION = 2;
 const CONTOURS = ["ascending", "descending", "arch", "wave"];
 const RECENT_NOTES = 20;
 const mod = (n, d) => ((n % d) + d) % d;
@@ -101,7 +103,9 @@ function phraseQuality(notes, plan, history, weights) {
 }
 
 /** Finite takes can close a phrase. Infinite streams preserve their output across refill sizes. */
-export function createMelodicStream(algorithm, options, rng, { length = Infinity, weights = {}, candidates = 4 } = {}) {
+export function createMelodicStream(algorithm, options, rng, settings = {}) {
+  if (algorithm === "batches") return createChordBatches(options, rng, settings);
+  const { length = Infinity, weights = {}, candidates = 4 } = settings;
   const pools = Object.fromEntries(Object.entries(legalNotes(options)).filter(([, notes]) => notes.length));
   if (!Object.keys(pools).length) throw new Error("No playable notes. Widen the MIDI range or change the clef, key, or ledger lines.");
   const preferences = { ...DEFAULT_WEIGHTS, ...weights };

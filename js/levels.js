@@ -38,7 +38,7 @@ export function matchingLevel(cfg) {
 
 /** Resolve the global preference for a practice run under these notation settings. */
 export function generationFor(cfg) {
-  return cfg.generation === "melodic" && !matchingLevel(cfg) ? "melodic" : "random";
+  return ["melodic", "harmony"].includes(cfg.generation) && !matchingLevel(cfg) ? cfg.generation : "random";
 }
 
 /** Why a test with these settings is or isn't ranked: { level, ranked, reason }. */

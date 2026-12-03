@@ -12,7 +12,7 @@ export function groupRange(index, cfg, count) {
 export const wholeGroups = (count, size) => Math.max(size, Math.round(count / size) * size);
 
 export const dividerEvery = (settings, cfg) =>
-  settings.barLines && (cfg.ear || cfg.memory ? groupSize(cfg) : settings.barLines);
+  settings.barLines && (cfg.ear || cfg.memory ? groupSize(cfg) : cfg.generation === "harmony" ? cfg.harmonyBatch : settings.barLines);
 
 /** Ear shows the first note of each group. Memory hides the rest once the group starts. */
 export function applyGroupVisibility(handle, start, count, { cfg, engine, revealed }) {

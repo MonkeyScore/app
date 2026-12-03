@@ -26,7 +26,7 @@ export function createPagedStaff(container, test, getLayout) {
     const { engine, genOpts, cfg } = test;
     let staffSpace = preferredSpace;
     const width = container.clientWidth;
-    const layout = { ...genOpts, noteNames: !test.lesson && s.noteNames };
+    const layout = { ...genOpts, chordNames: cfg.generation === "harmony" && s.chordNames, noteNames: !test.lesson && s.noteNames };
     let capacity = cfg.flash ? cfg.memoryBatch : lineCapacity(width / staffSpace, layout);
     // Groups (memory batch, ear group) stay on one line when they fit, so a rewind to a group's start
     // doesn't go back a line.

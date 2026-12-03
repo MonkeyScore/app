@@ -58,10 +58,10 @@ const DEFAULT_OCTAVE = { treble: 4, bass: 2, grand: 3 }; // octave of the Z key 
 // Settings that need a new test vs. ones that only change how it looks.
 const RESTART_KEYS = new Set([
   "mode", "notesCount", "timeLimit", "attackSpeed", "chords", "memory", "ear", "memoryFlash", "flashDuration",
-  "clef", "keySignature", "accidentals", "ledgerLines", "maxChordNotes", "maxLeap", "chordStyle", "generation",
+  "clef", "keySignature", "accidentals", "ledgerLines", "maxChordNotes", "maxLeap", "chordStyle", "generation", "harmonyBatch", "leftHand", "rightHand", "leftSpacing", "rightSpacing",
   "chordWindow", "ignoreOctave", "fitRange", "memoryBatch", "earBatch", "chordPower", "paceCaret", "paceCaretNpm", "keyLights", "keyLightChannel",
 ]);
-const REDRAW_KEYS = new Set(["noteSize", "caretStyle", "smoothCaret", "fontFamily", "staffLines", "noteNames", "barLines"]);
+const REDRAW_KEYS = new Set(["noteSize", "caretStyle", "smoothCaret", "fontFamily", "staffLines", "noteNames", "chordNames", "barLines"]);
 
 // Results-screen MIDI menu: white keys (any octave) act as buttons. Changes wait for C to restart.
 const MENU_LOCKOUT_MS = 1000; // ignore trailing notes from the exercise
@@ -1031,7 +1031,7 @@ function renderMeta() {
     },
     { pick: "clef", html: clef },
     { pick: "keySignature", html: key },
-    { pick: "chords", html: cfg.chords ? "chords" : "single" },
+    { pick: "chords", html: cfg.generation === "harmony" ? "arrangement" : cfg.chords ? "chords" : "single" },
     { pick: "range", tip: rangeTip(cfg), html: "range" },
   ];
   // Update the buttons in place when they're already there, so an open dropdown keeps its anchor.
@@ -1081,6 +1081,16 @@ function onMetaClick(e) {
     }));
   }
   if (key === "chords") {
+    if (test.cfg.generation === "harmony") {
+      const column = (title, k) => ({ title, items: OPTIONS[k].map((v) => ({
+        label: String(v), active: settings.get(k) === v, run: () => settings.set(k, v),
+      })) });
+      return openMenu(btn, () => [
+        { label: "left hand", sub: [column("pitches", "leftHand"), column("entries", "leftSpacing")] },
+        { label: "right hand", sub: [column("pitches", "rightHand"), column("entries", "rightSpacing")] },
+        { label: "batch", sub: [column("positions", "harmonyBatch")] },
+      ]);
+    }
     // Chord density, style and size are available in a side panel; any pick turns chords on.
     const pick = (k, v) => () => {
       settings.set(k, v);

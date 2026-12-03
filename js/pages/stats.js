@@ -33,7 +33,7 @@ const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const round = (v) => Math.round(v);
 const modeLabel = (r) => `${r.mode}${r.value != null ? ` ${r.value}` : ""}`;
 const info = (r) =>
-  [r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", r.generation === "melodic" && "melodic", r.accidentals === "chromatic" && "chromatic", r.memory && "memory", r.ear && "ear", r.flash && `flash ${r.memoryBatch} · ${r.flashDuration / 1000}s`]
+  [r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", ["harmony", "melodic"].includes(r.generation) && r.generation, r.accidentals === "chromatic" && "chromatic", r.memory && "memory", r.ear && "ear", r.flash && `flash ${r.memoryBatch} · ${r.flashDuration / 1000}s`]
     .filter(Boolean)
     .join(" · ");
 
@@ -120,7 +120,7 @@ function bestsCard() {
     return `<div class="pb-cell"${tipAttr(`${pb[metric]} ${metric} · ${pb.acc}% acc · ${formatDate(pb.date)}`)}><div class="pb-label">${label}</div><div class="pb-value">${pb[metric]}</div><div class="pb-acc">${pb.acc}%</div></div>`;
   };
   const groups = [...LEVELS.map(({ id }) => ({ id, label: `${icon("crown")}${id}` })),
-    { id: "practice", label: "practice" }, { id: "melodic", label: "melodic practice" }];
+    { id: "practice", label: "practice" }, { id: "harmony", label: "harmony practice" }, { id: "melodic", label: "melodic practice" }];
   const rows = groups.map(
     ({ id, label }) => `
       <div class="pb-row">

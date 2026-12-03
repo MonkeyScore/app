@@ -130,6 +130,8 @@ summary { cursor: pointer; font-weight: 620; }
 .notation .key-signature { fill: #aab8c6; }
 .notation .item.sounding { fill: var(--accent); }
 .notation .caret { display: none; }
+.chord-labels { position: relative; height: 1.25rem; color: var(--accent); font-size: .8rem; }
+.chord-labels span { position: absolute; transform: translateX(-50%); }
 .take-stats { display: flex; gap: .4rem .9rem; flex-wrap: wrap; color: var(--muted); font-size: .875rem; min-height: 1.3em; }
 .take-stats strong { color: #eef3f5; font-weight: 620; }
 .status { margin: .65rem 0; }
@@ -148,6 +150,7 @@ tbody tr:last-child > * { border-bottom: 0; }
 .table-note { margin-top: .7rem; font-size: .875rem; }
 .key-color { display: inline-block; background: var(--series); width: .55rem; height: .55rem; border-radius: 50%; margin-right: .45rem; vertical-align: .04em; }
 [data-series="random"] { --series: var(--gold); }
+[data-series="batches"] { --series: #78b8fa; }
 [data-series="weighted"] { --series: var(--violet); }
 [data-series="phrase"] { --series: var(--accent); }
 .pitch-chart {

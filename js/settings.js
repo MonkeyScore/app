@@ -18,7 +18,13 @@ export const NOTATION_KEYS = /** @type {const} */ (["clef", "keySignature", "acc
 // Allowed values per setting. The first-listed default lives in DEFAULTS.
 export const OPTIONS = /** @type {const} */ ({
   // behavior
-  generation: ["random", "melodic"],
+  generation: ["random", "harmony", "melodic"],
+  harmonyBatch: [2, 4, 8, 16],
+  leftHand: ["single", "chords", "mixed"],
+  rightHand: ["single", "chords", "mixed"],
+  leftSpacing: [1, 2, 4, "pattern"],
+  rightSpacing: [1, 2, 4, "pattern"],
+  chordNames: [true, false],
   // test config bar
   mode: ["notes", "time", "attack", "zen"],
   notesCount: [8, 16, 32, 64],
@@ -118,6 +124,8 @@ const presetDefaults = /** @type {Record<PresetKey, readonly number[]>} */ (Obje
 /** @type {Settings} */
 export const DEFAULTS = {
   generation: "random",
+  harmonyBatch: 4, leftHand: "mixed", rightHand: "single",
+  leftSpacing: 4, rightSpacing: 1, chordNames: true,
   mode: "notes",
   notesCount: 16,
   timeLimit: 30,

@@ -2,6 +2,8 @@ import { diatonicOf, midiOf } from "../../js/music.js";
 import { ALGORITHMS, GENERATOR_VERSION, createMelodicStream, generateTake, legalNotes, resolveOptions, seeded } from "./generation.js";
 
 const algorithmIds = Object.keys(ALGORITHMS);
+export const HAND_CONDITIONS = { solo: "Right hand", accompanied: "Both hands" };
+export const CLARITY = ["Very unclear", "Unclear", "Neutral", "Clear", "Very clear"];
 export const HORIZONS = [16, 64, 256];
 export const RATINGS = [
   { value: -2, label: "Very bad" }, { value: -1, label: "Bad" }, { value: 0, label: "OK" },
@@ -35,8 +37,10 @@ export async function compareCoverage(config, seed, repetitions, onProgress = as
   const pitches = [...legalMidi].sort(compareNumbers);
   const possiblePositions = Object.values(legalPositions).reduce((count, notes) => count + notes.size, 0);
   const totalNotes = HORIZONS.at(-1);
+  const hasScalePitch = Object.values(pools).some((notes) => notes.some((note) => note.inKey));
+  const studyIds = algorithmIds.filter((id) => id !== "batches" || hasScalePitch);
   const rng = seeded(seed ^ 0x53481d29);
-  const algorithms = Object.fromEntries(algorithmIds.map((id) => [id, {
+  const algorithms = Object.fromEntries(studyIds.map((id) => [id, {
     pitchCounts: Object.fromEntries(pitches.map((midi) => [midi, 0])),
     outOfRange: 0,
     checkpoints: HORIZONS.map((notes) => ({ notes, pitches: 0, positions: 0, fullPitchRuns: 0, fullPositionRuns: 0 })),
@@ -45,7 +49,7 @@ export async function compareCoverage(config, seed, repetitions, onProgress = as
 
   for (let run = 0; run < repetitions; run++) {
     const trialSeed = nextSeed(rng);
-    for (const id of algorithmIds) {
+    for (const id of studyIds) {
       const stats = algorithms[id];
       const items = id === "random" ? generateTake(id, totalNotes, options, trialSeed, config.preferences)
         : createMelodicStream(id, options, seeded(trialSeed), config.preferences).take(totalNotes);
@@ -99,13 +103,61 @@ export function makeBlindRound(config, seed, clipsPerAlgorithm = 4, startedAt = 
   const trials = [];
   for (let group = 0; group < clipsPerAlgorithm; group++) {
     const trialSeed = nextSeed(rng);
-    for (const algorithm of algorithmIds) {
+    for (const algorithm of ["random", "batches"]) {
       const items = generateTake(algorithm, config.length, options, trialSeed, config.preferences);
       trials.push({ group, algorithm, seed: trialSeed, items, rating: null });
     }
   }
   shuffle(trials, rng);
   return { generatorVersion: GENERATOR_VERSION, seed, startedAt, config, options, trials };
+}
+
+export function makeHandRound(settings, seed, startedAt = new Date().toISOString()) {
+  const batchSize = settings.preferences.batchSize ?? 4;
+  if (settings.length <= batchSize) throw new Error("Set Notes higher than Notes per batch so each clip contains a chord change.");
+  const config = {
+    seed, tempo: settings.tempo, length: settings.length,
+    generation: { ...settings.generation, clef: "grand", accidentals: "diatonic",
+      maxLeap: Math.min(settings.generation.maxLeap === "any" ? Infinity : settings.generation.maxLeap, 4) },
+    preferences: { batchSize, twoHands: true },
+  };
+  const options = resolveOptions(config.generation, seed);
+  const rng = seeded(seed ^ 0x234b91c7);
+  const order = [0, 1, 2, 3];
+  shuffle(order, rng);
+  const soloFirst = [true, true, false, false];
+  shuffle(soloFirst, rng);
+  const first = [], second = [];
+  for (const group of order) {
+    const trialSeed = nextSeed(rng);
+    const items = generateTake("batches", config.length, options, trialSeed, config.preferences);
+    const base = { group, seed: trialSeed, rating: null };
+    const solo = { ...base, condition: "solo", items: items.map(({ bassMidi, ...melody }) => melody) };
+    const accompanied = { ...base, condition: "accompanied", items };
+    first.push(soloFirst[group] ? solo : accompanied);
+    second.push(soloFirst[group] ? accompanied : solo);
+  }
+  return { kind: "hands", generatorVersion: GENERATOR_VERSION, seed, startedAt, config, options, trials: [...first, ...second] };
+}
+
+export function summarizeHandRatings(rounds) {
+  const completed = rounds.filter((round) => round.kind === "hands" && round.trials.every((trial) => trial.rating != null));
+  const byBatchSize = {};
+  for (const round of completed) {
+    const size = round.config.preferences.batchSize;
+    const result = byBatchSize[size] ??= { pairs: 0, accompaniedHigher: 0, tied: 0, soloHigher: 0, meanDifference: 0 };
+    for (const trial of round.trials.filter((trial) => trial.condition === "solo")) {
+      const partner = round.trials.find((other) => other.group === trial.group && other.condition === "accompanied");
+      const difference = partner.rating - trial.rating;
+      result.pairs++;
+      result.meanDifference += difference;
+      if (difference > 0) result.accompaniedHigher++;
+      else if (difference < 0) result.soloHigher++;
+      else result.tied++;
+    }
+  }
+  for (const result of Object.values(byBatchSize)) result.meanDifference /= result.pairs;
+  return { conditions: summarize(completed, Object.keys(HAND_CONDITIONS), (trial) => trial.condition), byBatchSize };
 }
 
 /** Each matched set shares a 13-note opening and the same approach to its last note.
@@ -179,7 +231,7 @@ export function rateTrial(round, value, ratedAt = new Date().toISOString()) {
 }
 
 export function summarizeRatings(rounds) {
-  return summarize(rounds.filter((round) => round.kind !== "endings"), algorithmIds, (trial) => trial.algorithm);
+  return summarize(rounds.filter((round) => !round.kind), algorithmIds, (trial) => trial.algorithm);
 }
 
 export function summarizeEndingRatings(rounds) {

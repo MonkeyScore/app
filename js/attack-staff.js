@@ -6,7 +6,7 @@ export function renderAttackStaff(container, test, s, staffSpace) {
   const { engine, genOpts, attack: a } = test;
   const width = container.clientWidth;
   const W = width / staffSpace;
-  const layout = { ...genOpts, noteNames: s.noteNames, track: true };
+  const layout = { ...genOpts, chordNames: test.cfg.generation === "harmony" && s.chordNames, noteNames: s.noteNames, track: true };
 
   // Render the items visible at the current distance (plus a little either side).
   let handle, base, end;

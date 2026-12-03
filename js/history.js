@@ -31,7 +31,8 @@ export function notationKey(cfg) {
   const memory = isFlash(cfg) ? `flash${cfg.memoryBatch}@${cfg.flashDuration}ms` : cfg.memory && `memory${cfg.memoryBatch ?? ""}`;
   // Older entries lack the configured key and leap. Keep them in all-history views and use
   // versioned keys for comparisons that require the exact settings.
-  const melodic = generationFor(cfg) === "melodic" && "melodic";
+  const generation = generationFor(cfg);
+  const melodic = generation === "harmony" ? ["harmony", cfg.harmonyBatch, cfg.leftHand, cfg.leftSpacing, cfg.rightHand, cfg.rightSpacing, cfg.maxChordNotes].join(":") : generation === "melodic" && "melodic";
   return ["v2", cfg.clef, `key:${cfg.keySignature}`, cfg.accidentals, `ledger${cfg.ledgerLines}`, `leap:${cfg.maxLeap}`, chords, memory, ear, melodic]
     .filter(Boolean).join("|");
 }
@@ -42,7 +43,7 @@ export const configKey = (cfg) => [cfg.mode, modeValue(cfg) ?? "", notationKey(c
 /** Where a result's personal best is kept, per ranked level or practice generator. */
 export const personalBestKey = (group, mode, value) => [group, mode, value ?? ""].join("|");
 export const bestKey = (cfg, rank) => personalBestKey(
-  rank?.ranked ? rank.level.id : generationFor(cfg) === "melodic" ? "melodic" : "practice", cfg.mode, modeValue(cfg),
+  rank?.ranked ? rank.level.id : generationFor(cfg) === "random" ? "practice" : generationFor(cfg), cfg.mode, modeValue(cfg),
 );
 
 // ---- activity counters ----
@@ -92,7 +93,7 @@ export function saveResult(result, cfg, rank = null) {
     clef: cfg.clef,
     accidentals: cfg.accidentals,
     chords: cfg.chords,
-    ...(generationFor(cfg) === "melodic" && { generation: "melodic" }),
+    ...(generationFor(cfg) !== "random" && { generation: cfg.generation }),
     memory: cfg.memory,
     ear: cfg.ear,
     ...(cfg.memory && { memoryBatch: cfg.memoryBatch }),

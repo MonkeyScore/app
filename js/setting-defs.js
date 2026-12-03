@@ -7,11 +7,17 @@ const onOff = { false: "off", true: "on" };
 export const DEFS = {
   // behavior
   generation: {
-    title: "melodic generation",
+    title: "note generation",
     icon: "note",
-    text: "Connect single notes or chords into short phrases in practice. Ranked presets always use Random generation.",
-    labels: { random: "off", melodic: "on" },
+    text: "Harmony assigns each batch a chord in the selected key. Choose grand staff in custom practice to play both hands.",
+    labels: { random: "random", harmony: "harmony", melodic: "melodic" },
   },
+  harmonyBatch: { title: "notes per harmony batch", icon: "note", text: "Reading positions per chord in Harmony practice. Ear and memory use their own batch sizes." },
+  leftHand: { title: "left-hand pitches", icon: "chords", text: "Bass notes, chord voicings, or a mix in Harmony practice." },
+  rightHand: { title: "right-hand pitches", icon: "chords", text: "Treble notes, chord voicings, or a mix in Harmony practice." },
+  leftSpacing: { title: "left-hand entries", icon: "note", text: "Enter every 1, 2 or 4 positions. Pattern plays on the first and fourth of four." },
+  rightSpacing: { title: "right-hand entries", icon: "note", text: "Enter every 1, 2 or 4 positions. Pattern plays on the first three of four." },
+  chordNames: { title: "chord names", icon: "font", text: "Show the underlying harmony above each batch.", labels: onOff },
   // test bar
   mode: { title: "mode", icon: "note", text: "Kind of test." },
   notesCount: { title: "notes count", icon: "note", text: "Notes per test in notes mode." },

@@ -46,6 +46,7 @@
                 <option value="4" selected>5th</option><option value="7">Octave</option><option value="Infinity">Any</option>
               </select></label>
               <label>Notes<input name="length" type="number" min="1" max="64" value="16" required></label>
+              <label>Notes per batch<input name="batchSize" type="number" min="1" max="16" value="4" required></label>
               <label>Tempo <span class="unit">BPM</span><input name="tempo" type="number" min="40" max="240" value="128" required></label>
               <label class="wide">Seed<input name="seed" type="number" min="0" max="4294967295" value="2026" required></label>
               <label class="wide check"><input type="checkbox" name="fitRange"> Limit MIDI range</label>
@@ -75,7 +76,7 @@
             <article class="panel take" data-take="0">
               <div class="take-heading">
                 <label>Take A<select class="algorithm" aria-label="Take A algorithm">
-                  <option value="random">Random</option><option value="weighted">Weighted notes</option><option value="phrase">Melodic phrases</option>
+                  <option value="random">Random</option><option value="batches">Chord batches</option><option value="weighted">Weighted notes</option><option value="phrase">Melodic phrases</option>
                 </select></label>
                 <button type="button" class="play" aria-label="Play take A">Play</button>
               </div>
@@ -85,7 +86,7 @@
             <article class="panel take" data-take="1">
               <div class="take-heading">
                 <label>Take B<select class="algorithm" aria-label="Take B algorithm">
-                  <option value="random">Random</option><option value="weighted">Weighted notes</option><option value="phrase" selected>Melodic phrases</option>
+                  <option value="random">Random</option><option value="batches" selected>Chord batches</option><option value="weighted">Weighted notes</option><option value="phrase">Melodic phrases</option>
                 </select></label>
                 <button type="button" class="play" aria-label="Play take B">Play</button>
               </div>
@@ -119,13 +120,19 @@
           </div>
           <div class="takes" id="blind-intro">
             <div class="panel blind-card">
+              <h3>Two-hand chord changes</h3>
+              <p>Rate how clearly you hear the harmony change in eight clips. Each melody appears solo and with a held bass chord every four notes, starting again at each chord change.</p>
+              <p>Start with four notes per batch. The right hand stays at or above middle C and moves at most a fifth in staff positions.</p>
+              <button type="button" class="primary" id="start-hands">Start two-hand test</button>
+            </div>
+            <div class="panel blind-card">
               <h3>Phrase completeness</h3>
               <p>Rate how complete each of 16 clips sounds. All clips use the same key and tempo.</p>
               <button type="button" class="primary" id="start-endings">Start phrase test</button>
             </div>
             <div class="panel blind-card">
               <h3>Generator comparison</h3>
-              <p>Rate how musical 12 clips sound across three generators. Clips use your note settings and tempo from Compare.</p>
+              <p>Rate eight clips from Random and Chord batches using your note settings and tempo from Compare.</p>
               <button type="button" id="start-round">Start generator test</button>
             </div>
           </div>
@@ -145,6 +152,7 @@
           </div>
           <p id="blind-status" class="status" role="status" hidden></p>
           <div class="panel report" id="ending-results" hidden></div>
+          <div class="panel report" id="hand-results" hidden></div>
           <div class="panel report" id="rating-results" hidden></div>
         </section>
       </div>

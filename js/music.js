@@ -16,7 +16,7 @@ export const CLEFS = {
 
 /** @typedef {keyof typeof CLEFS} Staff */
 /** @typedef {{ step: number, alter: number, octave: number }} Pitch */
-/** @typedef {{ staff: Staff, notes: Pitch[] }} PracticeItem */
+/** @typedef {{ staff: Staff, notes: Pitch[], bassCount?: number, chordName?: string, batchStart?: boolean }} PracticeItem */
 /** @typedef {number | "random" | "random2" | `random#${number}` | `randomb${number}` | `min:${number}` | `hmin:${number}`} KeySpec */
 
 export const KEYS = [

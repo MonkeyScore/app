@@ -9,6 +9,25 @@ import { createTestRun } from "../js/test-run.js";
 const cfg = { ...DEFAULTS, notesCount: 2, fitRange: false };
 const play = (run, time) => run.engine.noteOn(midiOf(run.engine.current.notes[0]), "screen", time, () => false);
 
+test("harmony practice scores both staves as one pitch target and keeps silent hands empty", () => {
+  const run = createTestRun({ ...cfg, generation: "harmony", clef: "grand", notesCount: 16,
+    leftHand: "chords", rightHand: "single", leftSpacing: "pattern", rightSpacing: "pattern" });
+  const items = run.engine.items;
+  assert.equal(items.length, 16);
+  let time = 100;
+  for (const [i, item] of items.entries()) {
+    assert.equal(item.batchStart, i % 4 === 0);
+    if (i) assert.equal(item.chordName !== items[i - 1].chordName, item.batchStart);
+    assert.equal(item.bassCount, [3, 0, 0, 3][i % 4]);
+    assert.equal(item.notes.length - item.bassCount, i % 4 === 3 ? 0 : 1);
+    for (const [j, pitch] of item.notes.entries()) {
+      const result = run.engine.noteOn(midiOf(pitch), "midi", time++, () => false);
+      assert.equal(result.resolved, j === item.notes.length - 1);
+    }
+  }
+  assert.equal(run.engine.state, "done");
+});
+
 beforeEach(() => {
   const data = new Map();
   globalThis.localStorage = {

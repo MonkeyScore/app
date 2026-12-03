@@ -68,7 +68,7 @@ export function computeResults(engine, cfg, { peakNpm = 0 } = {}) {
 const testType = (cfg, fifths, minor, harmonic) => {
   const value = modeValue(cfg);
   const mode = value ? `${cfg.mode} ${value}` : cfg.mode;
-  const extras = [cfg.chords && "chords", cfg.generation === "melodic" && "melodic", cfg.accidentals === "chromatic" && "chromatic", cfg.memory && `memory ${cfg.memoryBatch}`, cfg.ear && (cfg.earBatch > 1 ? `ear ${cfg.earBatch}` : "ear")].filter(Boolean);
+  const extras = [cfg.chords && "chords", ["harmony", "melodic"].includes(cfg.generation) && cfg.generation, cfg.accidentals === "chromatic" && "chromatic", cfg.memory && `memory ${cfg.memoryBatch}`, cfg.ear && (cfg.earBatch > 1 ? `ear ${cfg.earBatch}` : "ear")].filter(Boolean);
   if (cfg.flash) extras.push(`flash · ${cfg.flashDuration / 1000}s preview`);
   return [mode, `${cfg.clef === "grand" ? "grand staff" : cfg.clef} · ${keyName(fifths, minor, harmonic)}`, extras.join(" · ")].filter(Boolean);
 };

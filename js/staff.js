@@ -91,6 +91,10 @@ export function renderStaff(container, opts) {
   const s = opts.staffSpace;
   const W = opts.width / s;
   const geo = staffGeometry(opts);
+  if (opts.chordNames) {
+    for (const staff of Object.keys(geo.tops)) geo.tops[staff] += 1.6;
+    geo.height += 1.6;
+  }
   const head = headerLayout(geo, opts.fifths);
   const slot = slotWidth(opts.chords, opts.noteNames);
   const yOf = (staff, d) => geo.tops[staff] + 4 - (d - CLEFS[staff].bottom) / 2;
@@ -158,7 +162,14 @@ export function renderStaff(container, opts) {
   }
   const itemNodes = opts.items.map((item, k) => {
     const g = el("g", { class: "item pending", "data-index": k, "data-midi": item.notes.map(midiOf).join(" ") }, parent);
-    drawItem(g, item, slotLeft(k) + ACC_ROOM, (d) => yOf(item.staff, d), opts.fifths, opts.noteNames);
+    const x = slotLeft(k) + ACC_ROOM;
+    if (opts.chordNames && item.chordName && (item.batchStart || k === 0)) {
+      el("text", { x, y: 1.3, "font-size": 1.2 }, g).textContent = item.chordName;
+    }
+    if (item.bassCount && item.bassCount < item.notes.length) {
+      drawItem(g, { staff: "bass", notes: item.notes.slice(0, item.bassCount) }, x, (d) => yOf("bass", d), opts.fifths, opts.noteNames);
+      drawItem(g, { staff: "treble", notes: item.notes.slice(item.bassCount) }, x, (d) => yOf("treble", d), opts.fifths, opts.noteNames);
+    } else drawItem(g, item, x, (d) => yOf(item.staff, d), opts.fifths, opts.noteNames);
     return g;
   });
 
@@ -175,7 +186,7 @@ export function renderStaff(container, opts) {
   // Stretch the caret over notes beyond the staff (ledger lines), so it always covers the item.
   const fitCaret = (item) => {
     if (!shape || opts.fixedCaret) return;
-    const ys = item.notes.map((p) => yOf(item.staff, diatonicOf(p)) - caretTop(item));
+    const ys = item.notes.map((p, i) => yOf(i < item.bassCount ? "bass" : item.staff, diatonicOf(p)) - caretTop(item));
     if (shape.underline) {
       shape.rect.style.y = `${r(Math.max(shape.y, Math.max(...ys) + 1.1))}px`;
       return;

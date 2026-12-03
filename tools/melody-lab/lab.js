@@ -4,8 +4,8 @@ import { midiName } from "../../js/midi-range.js";
 import { lineCapacity, renderStaff } from "../../js/staff.js";
 import { ALGORITHMS, DEFAULT_WEIGHTS, describeTake, generateTake, legalNotes, resolveOptions } from "./generation.js";
 import {
-  ENDING_CONDITIONS, RATINGS, compareCoverage, makeBlindRound, makeEndingRound,
-  rateTrial, summarizeEndingRatings, summarizeRatings,
+  CLARITY, ENDING_CONDITIONS, HAND_CONDITIONS, RATINGS, compareCoverage, makeBlindRound, makeEndingRound, makeHandRound,
+  rateTrial, summarizeEndingRatings, summarizeHandRatings, summarizeRatings,
 } from "./experiment.js";
 
 const $ = (id) => document.getElementById(id);
@@ -70,6 +70,7 @@ function readConfig() {
       maxLeap: leap === "Infinity" ? "any" : +leap, midiRange,
     },
     preferences: {
+      batchSize: +val("batchSize"),
       candidates: +val("candidates"),
       weights: Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map((id) => [id, +val(id)])),
     },
@@ -95,10 +96,23 @@ function renderNotation(take) {
   for (let offset = 0; offset < take.items.length; offset += capacity) {
     const row = document.createElement("div");
     take.notation.append(row);
-    renderStaff(row, {
-      ...take.options, items: take.items.slice(offset, offset + capacity),
-      width, staffSpace, caretStyle: "off", barEvery: 4, indexOffset: offset,
+    const items = take.items.slice(offset, offset + capacity);
+    const staff = renderStaff(row, {
+      ...take.options, items,
+      width, staffSpace, caretStyle: "off", barEvery: take.batchSize, indexOffset: offset,
     });
+    if (items[0].chordName) {
+      const labels = document.createElement("div");
+      labels.className = "chord-labels";
+      items.forEach((item, index) => {
+        if (index && !item.batchStart) return;
+        const label = document.createElement("span");
+        label.textContent = item.chordName;
+        label.style.left = `${staff.noteX(index) * staffSpace}px`;
+        labels.append(label);
+      });
+      row.prepend(labels);
+    }
   }
   take.nodes = [...take.notation.querySelectorAll(".item")];
   take.nodes[take.current]?.classList.add("sounding");
@@ -120,12 +134,19 @@ function refreshTakes() {
   status("compare-error", hasNotes ? "" : "No playable notes. Widen the MIDI range or change the clef, key, or ledger lines.", !hasNotes);
   $("compare-description").textContent = `${keyLabel(options)} · Seed ${config.seed} · ${config.tempo} BPM`;
   for (const take of takes) {
-    Object.assign(take, { options, tempo: config.tempo, items: hasNotes
-      ? generateTake(take.algorithm.value, config.length, options, config.seed, config.preferences) : [] });
-    take.button.disabled = !hasNotes;
+    Object.assign(take, { options, tempo: config.tempo, batchSize: config.preferences.batchSize, items: [], current: -1 });
+    try {
+      if (hasNotes) take.items = generateTake(take.algorithm.value, config.length, options, config.seed, config.preferences);
+    } catch (error) {
+      status("compare-error", error.message, true);
+    }
+    take.button.disabled = !take.items.length;
     renderNotation(take);
     take.stats.replaceChildren();
-    if (!hasNotes) continue;
+    if (!take.items.length) {
+      take.notation.removeAttribute("aria-label");
+      continue;
+    }
     const metrics = describeTake(take.items);
     const intervals = Object.values(metrics.intervals).reduce((a, b) => a + b, 0);
     const outside = options.midiRange ? take.items.filter(({ notes: [note] }) =>
@@ -144,6 +165,7 @@ function stopPlayback(complete = false) {
   playback = null;
   clearTimeout(run.timer);
   if (run.midi != null) audio.noteOff(run.midi);
+  for (const midi of run.bass) audio.noteOff(midi);
   run.button.textContent = run.label;
   run.button.setAttribute("aria-label", run.playLabel);
   run.highlight(-1);
@@ -161,7 +183,7 @@ function play(items, tempo, button, statusId, highlight = () => {}, finished = (
   status(statusId);
   const beat = 60000 / tempo;
   const start = performance.now();
-  const run = { button, label: button.textContent, playLabel: button.getAttribute("aria-label") ?? button.textContent, highlight, finished };
+  const run = { button, label: button.textContent, playLabel: button.getAttribute("aria-label") ?? button.textContent, highlight, finished, bass: [] };
   playback = run;
   button.textContent = "Stop";
   button.setAttribute("aria-label", "Stop playback");
@@ -175,6 +197,11 @@ function play(items, tempo, button, statusId, highlight = () => {}, finished = (
     }
     run.midi = midiOf(items[index].notes[0]);
     highlight(index);
+    if (items[index].bassMidi) {
+      for (const midi of run.bass) audio.noteOff(midi);
+      run.bass = items[index].bassMidi;
+      for (const midi of run.bass) audio.noteOn(midi, 0.48);
+    }
     audio.noteOn(run.midi);
     run.timer = setTimeout(() => {
       audio.noteOff(run.midi);
@@ -209,6 +236,7 @@ function download(name, data) {
 function renderStudy(study) {
   const { options, seed, repetitions, pitches, possiblePositions } = study;
   const counts = study.algorithms;
+  const algorithms = Object.entries(ALGORITHMS).filter(([id]) => counts[id]);
   const columns = counts.random.checkpoints.map(({ notes }) => `<th scope="col">${notes} notes</th>`).join("");
   const rows = algorithms.map(([id, name]) => `<tr><th scope="row">${algorithmName(id, name)}</th>${counts[id].checkpoints.map((sample) =>
     `<td>${percent(sample.pitches / pitches.length)} / ${percent(sample.positions / possiblePositions)}</td>`).join("")}
@@ -237,6 +265,7 @@ function renderStudy(study) {
     </section>
     <section class="panel report"><div class="report-heading"><div><h3>Visits by pitch</h3>
       <p>Total notes played at each legal MIDI pitch across all 256-note runs.</p></div></div>
+      ${counts.batches ? "" : "<p>Chord batches need an in-key pitch in the selected range.</p>"}
       <div class="legend">${algorithms.map(([id, name]) => `<span>${algorithmName(id, name)}</span>`).join("")}</div>
       <div class="pitch-chart">${chart}</div></section>`;
   $("download-study").addEventListener("click", () => download(`melody-coverage-${seed}.json`, study));
@@ -282,7 +311,23 @@ function saveRounds() {
 function renderRatings() {
   const completed = rounds.filter((round) => !round.trials.some((trial) => trial.rating == null));
   const endings = completed.filter((round) => round.kind === "endings");
-  const generators = completed.filter((round) => round.kind !== "endings");
+  const generators = completed.filter((round) => !round.kind);
+  const hands = completed.filter((round) => round.kind === "hands");
+  const handStats = summarizeHandRatings(hands);
+  const handBox = $("hand-results");
+  renderRatingReport(handBox, hands, handStats.conditions, {
+    title: "Chord-change clarity", column: "Arrangement", labels: Object.entries(HAND_CONDITIONS),
+    filename: "melody-two-hand-ratings.json", buttonLabel: "Download two-hand ratings", summary: handStats, ratingLabels: CLARITY,
+  });
+  if (hands.length) {
+    const rows = Object.entries(handStats.byBatchSize).map(([size, s]) => `<tr><th scope="row">${size}</th>
+      <td>${s.pairs}</td><td>${s.accompaniedHigher}</td><td>${s.tied}</td><td>${s.soloHigher}</td>
+      <td>${signed(Number(s.meanDifference.toFixed(2)))}</td></tr>`).join("");
+    handBox.insertAdjacentHTML("beforeend", `<h4>Matched pairs</h4><div class="table-wrap"><table><thead><tr>
+      <th scope="col">Notes per batch</th><th scope="col">Pairs</th><th scope="col">Both hands clearer</th>
+      <th scope="col">Ties</th><th scope="col">Solo clearer</th><th scope="col">Mean gain with bass</th>
+      </tr></thead><tbody>${rows}</tbody></table></div>`);
+  }
   renderRatingReport($("ending-results"), endings, summarizeEndingRatings(endings), {
     title: "Phrase completeness results",
     column: "Condition",
@@ -299,20 +344,20 @@ function renderRatings() {
   });
 }
 
-function renderRatingReport(box, completed, stats, { title, column, labels, filename, buttonLabel }) {
+function renderRatingReport(box, completed, stats, { title, column, labels, filename, buttonLabel, summary = stats, ratingLabels }) {
   box.hidden = completed.length === 0;
   if (!completed.length) return;
   box.innerHTML = `<div class="report-heading"><div><h3>${title}</h3><p>${completed.length} completed ${completed.length === 1 ? "round" : "rounds"}</p></div>
     <button type="button">${buttonLabel}</button></div>
     <div class="table-wrap"><table aria-label="${title}"><thead><tr><th scope="col">${column}</th><th scope="col">Clips</th>
-    <th scope="col">Mean</th>${RATINGS.map(({ value, label }) => `<th scope="col">${signed(value)} ${label}</th>`).join("")}</tr></thead>
+    <th scope="col">Mean</th>${RATINGS.map(({ value, label }, i) => `<th scope="col">${signed(value)} ${ratingLabels?.[i] ?? label}</th>`).join("")}</tr></thead>
     <tbody>${labels.map(([id, label]) => {
       const row = stats[id];
       const mean = row.mean === null ? "—" : (row.mean > 0 ? "+" : "") + row.mean.toFixed(2).replace("-", "−");
       return `<tr><th scope="row">${label}</th><td>${row.count}</td><td>${mean}</td>
         ${RATINGS.map(({ value }) => `<td>${row.distribution[value]}</td>`).join("")}</tr>`;
     }).join("")}</tbody></table></div>`;
-  box.querySelector("button").addEventListener("click", () => download(filename, { rounds: completed, summary: stats }));
+  box.querySelector("button").addEventListener("click", () => download(filename, { rounds: completed, summary }));
 }
 
 function renderBlind({ advance = false, returnTo = "start-endings" } = {}) {
@@ -322,12 +367,13 @@ function renderBlind({ advance = false, returnTo = "start-endings" } = {}) {
   $("blind-trial").hidden = !active;
   $("rating-results").hidden = true;
   $("ending-results").hidden = true;
+  $("hand-results").hidden = true;
   if (!active) {
     renderRatings();
     if (advance) $(returnTo).focus();
     return;
   }
-  $("rating-question").textContent = active.kind === "endings"
+  $("rating-question").textContent = active.kind === "hands" ? "How clearly could you hear the chord changes?" : active.kind === "endings"
     ? "How complete did this phrase sound?"
     : "How musical was this clip?";
   const index = active.trials.findIndex((trial) => trial.rating == null);
@@ -335,7 +381,10 @@ function renderBlind({ advance = false, returnTo = "start-endings" } = {}) {
   $("trial-progress").max = active.trials.length;
   $("trial-progress").value = index;
   $("rating-hint").hidden = listened;
-  $("rating-buttons").querySelectorAll("button").forEach((button) => { button.disabled = !listened; });
+  $("rating-buttons").querySelectorAll("button").forEach((button, index) => {
+    button.disabled = !listened;
+    button.querySelector("span").textContent = active.kind === "hands" ? CLARITY[index] : RATINGS[index].label;
+  });
   if (advance) $("play-clip").focus();
 }
 
@@ -425,6 +474,11 @@ function startBlindRound(makeRound) {
 }
 
 $("start-endings").addEventListener("click", () => startBlindRound(makeEndingRound));
+$("start-hands").addEventListener("click", () => {
+  const config = readConfig();
+  if (config) startBlindRound((seed) => makeHandRound(config, seed));
+});
+const startButton = (kind) => ({ hands: "start-hands", endings: "start-endings" })[kind] ?? "start-round";
 $("start-round").addEventListener("click", () => {
   const config = readConfig();
   if (config) startBlindRound((seed) => makeBlindRound({ ...config, seed }, seed));
@@ -440,7 +494,7 @@ $("discard-round").addEventListener("click", () => {
   status("blind-status", storageAvailable
     ? "Unfinished round discarded."
     : "Round discarded for this visit. Local storage could not be updated.", !storageAvailable);
-  renderBlind({ advance: true, returnTo: round.kind === "endings" ? "start-endings" : "start-round" });
+  renderBlind({ advance: true, returnTo: startButton(round.kind) });
 });
 $("play-clip").addEventListener("click", () => {
   const round = activeRound();
@@ -460,7 +514,7 @@ $("rating-buttons").addEventListener("click", (event) => {
   saveRounds();
   const message = !activeRound() ? "Round complete. Your ratings are ready below." : "";
   status("blind-status", storageAvailable ? message : "Local storage is unavailable. Download your completed results before closing this page.", !storageAvailable);
-  renderBlind({ advance: true, returnTo: round.kind === "endings" ? "start-endings" : "start-round" });
+  renderBlind({ advance: true, returnTo: startButton(round.kind) });
 });
 
 updateRangeFields();

@@ -5,6 +5,7 @@ import { createLessonRun, LESSON_LENGTH, loadLessonProgress, saveLessonProgress 
 import { generationFor, rankStatus } from "./levels.js";
 import { midiRange } from "./midi-range.js";
 import { generateItems, resolveKey } from "./music.js";
+import { createHarmonyPractice } from "./harmony-practice.js";
 import { createMelodicStream } from "./melody.js";
 import { computeResults } from "./results.js";
 import { isFlash } from "./settings.js";
@@ -136,16 +137,18 @@ export function createTestRun(config, lessonDefinition) {
   };
   const length = cfg.mode === "notes" ? wholeGroups(cfg.notesCount, groupSize(cfg)) : Infinity;
   const melodic = !lesson && cfg.generation === "melodic";
-  const stream = melodic ? createMelodicStream(genOpts, { length }) : null;
+  const harmony = !lesson && cfg.generation === "harmony";
+  const batch = cfg.ear || cfg.memory ? groupSize(cfg) : cfg.harmonyBatch;
+  const stream = harmony ? createHarmonyPractice(genOpts, cfg, batch) : melodic ? createMelodicStream(genOpts, { length }) : null;
   /** @param {number} count */
-  const generate = (count) => melodic ? stream?.take(count) ?? [] : generateItems(count, genOpts);
+  const generate = (count) => melodic || harmony ? stream?.take(count) ?? [] : generateItems(count, genOpts);
   const engine = new TestEngine({
     items: lesson?.items ?? generate(cfg.mode === "notes" ? length : 100),
     mode: cfg.mode,
     chordWindow: cfg.chordWindow,
     ignoreOctave: cfg.ignoreOctave,
     isOutsideMidiRange: lesson ? null : (midi) => midiRange.isOutside(midi),
-    generateMore: cfg.mode === "notes" || (melodic && !stream) ? null : generate,
+    generateMore: cfg.mode === "notes" || ((melodic || harmony) && !stream) ? null : generate,
   });
   const attack = cfg.mode === "attack"
     ? { lives: ATTACK_LIVES, startNpm: cfg.attackSpeed, npm: cfg.attackSpeed, peak: cfg.attackSpeed, distance: null, last: 0 }
