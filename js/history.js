@@ -29,21 +29,26 @@ export function notationKey(cfg) {
   const chords = cfg.chords ? `${cfg.chordStyle}:${cfg.maxChordNotes}^${cfg.chordPower ?? 1}` : "single";
   const ear = cfg.ear && `ear${cfg.earBatch ?? 1}`;
   const memory = isFlash(cfg) ? `flash${cfg.memoryBatch}@${cfg.flashDuration}ms` : cfg.memory && `memory${cfg.memoryBatch ?? ""}`;
+  if (cfg.material === "pieces") return ["pieces", memory, ear].filter(Boolean).join("|");
   // Older entries lack the configured key and leap. Keep them in all-history views and use
   // versioned keys for comparisons that require the exact settings.
   const generation = generationFor(cfg);
-  const melodic = generation === "harmony" ? ["harmony", cfg.harmonyBatch, cfg.leftHand, cfg.leftSpacing, cfg.rightHand, cfg.rightSpacing, cfg.maxChordNotes].join(":") : generation === "melodic" && "melodic";
-  return ["v2", cfg.clef, `key:${cfg.keySignature}`, cfg.accidentals, `ledger${cfg.ledgerLines}`, `leap:${cfg.maxLeap}`, chords, memory, ear, melodic]
+  const arrangement = generation === "harmony" && ["harmony", cfg.harmonyBatch,
+    cfg.clef !== "treble" && cfg.leftNotes, cfg.clef !== "bass" && cfg.rightNotes,
+    cfg.clef === "grand" ? cfg.handBalance : false].filter((v) => v !== false).join(":");
+  return ["v2", cfg.clef, `key:${cfg.keySignature}`, cfg.accidentals, `ledger${cfg.ledgerLines}`, `leap:${cfg.maxLeap}`, arrangement || chords, memory, ear, generation === "melodic" && "melodic"]
     .filter(Boolean).join("|");
 }
 
-/** A test configuration: mode, length and notation (used for pace-caret averages and the stats filter). */
-export const configKey = (cfg) => [cfg.mode, modeValue(cfg) ?? "", notationKey(cfg)].join("|");
+// Keep the existing keys for Complete excerpts so their history and bests still apply.
+const historyMode = (cfg) => cfg.material === "pieces" && cfg.mode === "notes" ? "pieces" : cfg.mode;
+const historyValue = (cfg) => [cfg.pieceId, modeValue(cfg)].filter((value) => value != null).join(":");
+export const configKey = (cfg) => [historyMode(cfg), historyValue(cfg), notationKey(cfg)].join("|");
 
 /** Where a result's personal best is kept, per ranked level or practice generator. */
 export const personalBestKey = (group, mode, value) => [group, mode, value ?? ""].join("|");
 export const bestKey = (cfg, rank) => personalBestKey(
-  rank?.ranked ? rank.level.id : generationFor(cfg) === "random" ? "practice" : generationFor(cfg), cfg.mode, modeValue(cfg),
+  rank?.ranked ? rank.level.id : generationFor(cfg) === "random" ? "practice" : generationFor(cfg), historyMode(cfg), historyValue(cfg),
 );
 
 // ---- activity counters ----
@@ -89,6 +94,7 @@ export function saveResult(result, cfg, rank = null) {
     level: rank?.ranked ? rank.level.id : null,
     notation: notationKey(cfg),
     mode: cfg.mode,
+    ...(cfg.material === "pieces" && { material: "pieces" }),
     value: modeValue(cfg),
     clef: cfg.clef,
     accidentals: cfg.accidentals,

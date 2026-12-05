@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createMelodicStream, singleNotePools } from "../js/melody.js";
+import { chordToneWeight, createHarmonyPractice, harmonyTuning } from "../js/harmony-practice.js";
 import { midiRange } from "../js/midi-range.js";
 import { diatonicOf, generateItems, midiOf, resolveKey } from "../js/music.js";
 import { DEFAULTS } from "../js/settings.js";
@@ -12,6 +13,130 @@ function seeded(seed) {
 
 const grand = { clef: "grand", ledgerLines: 2, accidentals: "chromatic", maxLeap: 2, midiRange: [48, 72] };
 const options = { ...grand, ...resolveKey("hmin:-3") };
+
+test("Harmony favors the batch triad across octaves while leaving room for all seven degrees", () => {
+  const opts = { clef: "bass", fifths: 0, ledgerLines: 3, maxLeap: 7, accidentals: "diatonic" };
+  const cfg = { ...DEFAULTS, leftNotes: 1 };
+  const items = createHarmonyPractice(opts, cfg, 1000, seeded(37)).take(1000);
+  assert.ok(items.every((item) => item.chordName === "C"));
+  const notes = items.map((item) => item.notes[0]);
+  const inside = notes.filter((p) => [0, 2, 4].includes(p.step)).length;
+  assert.ok(inside > 600 && inside < 800);
+  assert.equal(new Set(notes.map((p) => p.step)).size, 7);
+  assert.ok([3, 4].every((octave) => notes.some((p) => p.step === 0 && p.octave === octave)));
+  const leaps = notes.slice(1).map((p, i) => Math.abs(diatonicOf(p) - diatonicOf(notes[i])));
+  assert.ok(leaps.some((leap) => leap > 4) && leaps.every((leap) => leap <= 7));
+});
+
+test("Harmony mixes triads and colorful voicings in a single batch", () => {
+  const opts = { clef: "treble", fifths: 0, ledgerLines: 2, maxLeap: 4, accidentals: "diatonic" };
+  const cfg = { ...DEFAULTS, rightNotes: 3 };
+  const items = createHarmonyPractice(opts, cfg, 1000, seeded(19)).take(1000);
+  const shapes = items.filter(({ notes }) => notes.length === 3).map(({ notes }) => [...new Set(notes.map((p) => p.step))].sort().join(","));
+  const triads = shapes.filter((shape) => shape === "0,2,4").length;
+  assert.ok(triads > shapes.length * 0.08 && triads < shapes.length * 0.5);
+  assert.ok(shapes.includes("0,2,6")); // C, E and B imply a major seventh.
+  assert.ok(shapes.includes("0,3,4")); // C, F and G form a suspended chord.
+});
+
+test("one temporary Harmony weight steers both singles and voicings", (t) => {
+  const original = harmonyTuning.weight;
+  t.after(() => { harmonyTuning.weight = original; });
+  const opts = { clef: "treble", fifths: 0, ledgerLines: 2, maxLeap: 4, accidentals: "diatonic" };
+  function sample(size) {
+    const cfg = { ...DEFAULTS, rightNotes: size };
+    const notes = createHarmonyPractice(opts, cfg, 500, seeded(48)).take(500).flatMap((item) => item.notes);
+    return notes.filter((p) => [0, 2, 4].includes(p.step)).length / notes.length;
+  }
+  harmonyTuning.weight = 1;
+  const lowSingle = sample(1), lowChord = sample(3);
+  harmonyTuning.weight = 10;
+  assert.deepEqual([chordToneWeight(true), chordToneWeight(false)], [19, 10]);
+  assert.ok(sample(1) > lowSingle + 0.25);
+  assert.ok(sample(3) > lowChord + 0.25);
+});
+
+test("Harmony repetition favors the prior batch position for both single notes and full chords", (t) => {
+  const original = harmonyTuning.repetition;
+  t.after(() => { harmonyTuning.repetition = original; });
+  const opts = { clef: "treble", fifths: 0, ledgerLines: 2, maxLeap: 4, accidentals: "chromatic" };
+  function sample(size, repetition) {
+    harmonyTuning.repetition = repetition;
+    const stream = createHarmonyPractice(opts, { ...DEFAULTS, rightNotes: size }, 4, seeded(73));
+    const sequence = [...stream.take(3), ...stream.take(1997)].map(({ notes }) => notes.map(midiOf).join(","));
+    return sequence.filter((notes, i) => i >= 4 && notes === sequence[i - 4]).length;
+  }
+  for (const size of [1, 5]) {
+    const off = sample(size, 1), high = sample(size, 10);
+    assert.ok(high > 2 * off, `size ${size}: ${off} vs ${high}`);
+    assert.ok(high < 1000);
+  }
+});
+
+test("the hand-size slider mixes playable sizes around the selected average", () => {
+  const opts = { clef: "bass", fifths: 0, ledgerLines: 3, maxLeap: 7, accidentals: "diatonic" };
+  for (const average of [1, 1.75, 3, 4.25, 5]) {
+    const stream = createHarmonyPractice(opts, { ...DEFAULTS, leftNotes: average }, 4, seeded(89));
+    const sizes = stream.take(1000).map(({ notes }) => notes.length);
+    if (average === 1 || average === 5) assert.ok(sizes.every((size) => size === average));
+    else {
+      assert.ok(new Set(sizes).size >= 4);
+      assert.ok(Math.abs(sizes.reduce((a, b) => a + b) / sizes.length - average) < 0.13);
+    }
+  }
+});
+
+test("Harmony chromatic voicings respect each hand’s range, span and outer-voice leap across refills", () => {
+  const cfg = { ...DEFAULTS, leftNotes: 5, rightNotes: 5, handBalance: 0 };
+  const stream = () => createHarmonyPractice(options, cfg, 4, seeded(27));
+  const split = stream();
+  const items = [...split.take(29), ...split.take(171)];
+  assert.deepEqual(items, stream().take(200));
+  const pools = singleNotePools(options);
+  const previous = {};
+  let chromatic = 0;
+  for (const { notes, bassCount } of items) {
+    for (const [staff, pitches] of [["bass", notes.slice(0, bassCount)], ["treble", notes.slice(bassCount)]]) {
+      if (!pitches.length) continue;
+      assert.equal(pitches.length, 5);
+      const midis = pitches.map(midiOf);
+      assert.ok(midis.every((m, i) => (staff === "bass" ? m < 60 : m >= 60) && (!i || m > midis[i - 1])));
+      assert.ok(midis.at(-1) - midis[0] <= 12);
+      const outer = diatonicOf(staff === "bass" ? pitches[0] : pitches.at(-1));
+      if (previous[staff] != null) assert.ok(Math.abs(outer - previous[staff]) <= options.maxLeap);
+      previous[staff] = outer;
+      for (const pitch of pitches) {
+        const note = pools[staff].find((n) => n.d === diatonicOf(pitch) && n.pitch.alter === pitch.alter);
+        assert.ok(note);
+        if (!note.inKey) chromatic++;
+      }
+    }
+  }
+  assert.ok(chromatic > 0);
+  const oneKey = createHarmonyPractice({ ...options, fifths: 0, minor: false, harmonic: false, midiRange: [61, 61] }, cfg, 4, seeded(3));
+  assert.ok(oneKey.take(16).every(({ notes }) => notes.length === 1 && midiOf(notes[0]) === 61));
+});
+
+test("hand balance counts individual pitches across refills and honors single-hand endpoints", () => {
+  for (const handBalance of [-100, -80, 0, 50, 100]) {
+    const cfg = { ...DEFAULTS, leftNotes: 3, rightNotes: 1, handBalance };
+    const stream = createHarmonyPractice(options, cfg, 4, seeded(47));
+    const items = [...stream.take(109), ...stream.take(291)];
+    let bass = 0, total = 0;
+    const sizes = new Set();
+    for (const { notes, bassCount } of items) {
+      bass += bassCount;
+      total += notes.length;
+      if (bassCount) sizes.add(bassCount);
+      assert.ok(notes.length - bassCount <= 1);
+      assert.ok(Math.abs(bass - total * (100 - handBalance) / 200) <= 6);
+    }
+    if (handBalance === 100) assert.equal(bass, 0);
+    else assert.deepEqual([...sizes].sort(), [1, 2, 3, 4, 5]);
+    if (handBalance === -100) assert.equal(bass, total);
+    if (handBalance === 0) assert.ok(items.some((item) => item.bassCount && item.notes.length > item.bassCount));
+  }
+});
 
 function assertPlayable(items, options) {
   const pools = singleNotePools(options);

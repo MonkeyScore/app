@@ -5,28 +5,40 @@ import { isKeySpec } from "./music.js";
 
 const STORAGE_KEY = "monkeyscore.settings";
 export const PRESENTATION_KEYS = /** @type {const} */ (["memory", "ear"]);
-/** @param {Pick<Settings, "memory" | "memoryFlash">} values */
-export const isFlash = (values) => values.memory && values.memoryFlash;
+/** @param {Pick<Settings, "mode" | "material" | "memory" | "memoryFlash">} values */
+export const isFlash = (values) => values.memory && values.memoryFlash && (values.material === "pieces" || values.mode !== "attack");
+export const ATTACK_FLASH_REASON = "Flash needs pauses between batches. Attack keeps scrolling.";
+export const MODE_LABELS = { notes: "complete", time: "timed", attack: "attack", zen: "zen" };
 export const MODE_VALUE_KEYS = /** @type {const} */ ({ notes: "notesCount", time: "timeLimit", attack: "attackSpeed" });
-/** @param {Pick<Settings, "mode" | (typeof MODE_VALUE_KEYS)[keyof typeof MODE_VALUE_KEYS]>} cfg */
+/** @param {Pick<Settings, "mode" | "material">} cfg */
+export function formatValueKey(cfg) {
+  if (cfg.mode === "zen" || cfg.material === "pieces") return null;
+  return MODE_VALUE_KEYS[cfg.mode];
+}
+
+/** @param {Pick<Settings, "mode" | "material" | (typeof MODE_VALUE_KEYS)[keyof typeof MODE_VALUE_KEYS]>} cfg */
 export function modeValue(cfg) {
-  const key = cfg.mode === "zen" ? undefined : MODE_VALUE_KEYS[cfg.mode];
+  const key = formatValueKey(cfg);
   return key ? cfg[key] ?? null : null;
 }
 export const NOTATION_KEYS = /** @type {const} */ (["clef", "keySignature", "accidentals", "ledgerLines", "maxLeap", "chords", "chordStyle", "maxChordNotes", "chordPower"]);
+
+/** @param {number} balance @returns {Settings["clef"]} */
+export const clefForBalance = (balance) => balance === -100 ? "bass" : balance === 100 ? "treble" : "grand";
+/** @param {Settings["clef"]} clef @param {number} balance */
+export const balanceForClef = (clef, balance) => clef === "bass" ? -100 : clef === "treble" ? 100 : balance;
 
 // Allowed values per setting. The first-listed default lives in DEFAULTS.
 export const OPTIONS = /** @type {const} */ ({
   // behavior
   generation: ["random", "harmony", "melodic"],
   harmonyBatch: [2, 4, 8, 16],
-  leftHand: ["single", "chords", "mixed"],
-  rightHand: ["single", "chords", "mixed"],
-  leftSpacing: [1, 2, 4, "pattern"],
-  rightSpacing: [1, 2, 4, "pattern"],
   chordNames: [true, false],
   // test config bar
+  material: ["generated", "pieces"],
   mode: ["notes", "time", "attack", "zen"],
+  pieceDifficulty: ["all", "easy", "medium", "hard"],
+  pieceFavouritesOnly: [false, true],
   notesCount: [8, 16, 32, 64],
   timeLimit: [15, 30, 60, 120],
   attackSpeed: [20, 30, 45, 60],
@@ -100,6 +112,7 @@ export const CUSTOM_THEME_KEYS = /** @type {const} */ (["bg", "main", "caret", "
  * Preset lists are finite, while numeric settings can also take validated custom values.
  * @typedef {Omit<OptionValues, "keySignature" | TestNumberKey> & Record<TestNumberKey, number> & {
  *   keySignature: import("./music.js").KeySpec, paceCaretNpm: number,
+ *   leftNotes: number, rightNotes: number, handBalance: number,
  *   theme: keyof typeof THEMES | "custom", customTheme: ThemeColors,
  * } & Record<PresetKey, readonly number[]>} Settings
  */
@@ -124,9 +137,11 @@ const presetDefaults = /** @type {Record<PresetKey, readonly number[]>} */ (Obje
 /** @type {Settings} */
 export const DEFAULTS = {
   generation: "random",
-  harmonyBatch: 4, leftHand: "mixed", rightHand: "single",
-  leftSpacing: 4, rightSpacing: 1, chordNames: true,
+  harmonyBatch: 4, leftNotes: 2, rightNotes: 1, handBalance: 100, chordNames: true,
+  material: "generated",
   mode: "notes",
+  pieceDifficulty: "all",
+  pieceFavouritesOnly: false,
   notesCount: 16,
   timeLimit: 30,
   attackSpeed: 30,
@@ -185,9 +200,19 @@ const testNumberValidators = testNumbers.flatMap(([key, { min, max, presetsKey, 
     [presetsKey, (v) => Array.isArray(v) && v.length === presets.length && v.every(isNumberInRange)],
   ];
 });
+/** @param {unknown} v */
+export function migrateHandSize(v) {
+  if (Array.isArray(v) && v.length === 2 && v.every(Number.isInteger)
+      && v[0] >= 1 && v[0] <= v[1] && v[1] <= 5) return (v[0] + v[1]) / 2;
+  return v;
+}
+/** @param {unknown} v */
+const validHandSize = (v) => typeof v === "number" && v >= 1 && v <= 5 && Number.isInteger(4 * v);
 /** @type {Partial<Record<SettingKey, SettingValidator>>} */
 const VALIDATORS = {
   ...Object.fromEntries(testNumberValidators),
+  leftNotes: validHandSize, rightNotes: validHandSize,
+  handBalance: (v) => typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= 100,
   theme: (v) => typeof v === "string" && (v === "custom" || Object.hasOwn(THEMES, v)),
   keySignature: isKeySpec,
   paceCaretNpm: (v) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 400,
@@ -211,10 +236,17 @@ function isValid(key, value) {
   return validate ? validate(value) : (optionValues[key]?.includes(value) ?? false);
 }
 
-/** Test modes available with these settings (flash has no attack mode).
- * @param {Pick<Settings, "memory" | "memoryFlash">} values
+/**
+ * @param {Settings["mode"]} mode
+ * @param {Pick<Settings, "mode" | "material" | "memory" | "memoryFlash">} values
  */
-export const testModes = (values) => (isFlash(values) ? OPTIONS.mode.filter((mode) => mode !== "attack") : OPTIONS.mode);
+export function formatUnavailable(mode, values) {
+  if (values.material !== "pieces" && mode === "attack" && isFlash(values)) return ATTACK_FLASH_REASON;
+  return "";
+}
+
+/** @param {Settings} values */
+export const testModes = (values) => OPTIONS.mode.filter((mode) => !formatUnavailable(mode, values));
 
 function load() {
   const values = { ...DEFAULTS };
@@ -224,11 +256,36 @@ function load() {
     function restore(key) {
       if (key in saved && isValid(key, saved[key])) values[key] = saved[key];
     }
+    for (const key of ["leftNotes", "rightNotes"]) {
+      if (key in saved) saved[key] = migrateHandSize(saved[key]);
+    }
     settingKeys.forEach(restore);
+    // Convert the old attack cadence to its approximate share of individual pitches.
+    if ("leftHand" in saved && !("leftNotes" in saved)) {
+      const size = values.maxChordNotes;
+      const densities = ["left", "right"].map((side) => {
+        const style = saved[side + "Hand"];
+        if (style !== "single" && style !== "chords" && style !== "mixed") return 1;
+        const key = side === "left" ? "leftNotes" : "rightNotes";
+        const spacing = saved[side + "Spacing"];
+        const rate = spacing === "pattern" ? (side === "left" ? 0.5 : 0.75) : spacing === 2 || spacing === 4 ? 1 / spacing : 1;
+        const chordFraction = style === "chords" ? 1 : style === "mixed" ? (side === "left" ? 0.5 : 0.35) : 0;
+        values[key] = Math.round(4 * (1 + chordFraction * (size - 1))) / 4;
+        return rate * (1 + chordFraction * (size - 1));
+      });
+      values.handBalance = Math.round(100 * (densities[1] - densities[0]) / (densities[0] + densities[1]));
+    }
+    if (saved.mode === "pieces") {
+      values.material = "pieces";
+      values.mode = "notes";
+    }
+    // Older saves kept an independent two-hand mix even when a solo clef was selected.
+    const oldBalance = isValid("handBalance", saved.handBalance) || "leftHand" in saved ? values.handBalance : 0;
+    values.handBalance = balanceForClef(values.clef, oldBalance);
+    values.clef = clefForBalance(values.handBalance);
   } catch {
     // unreadable or blocked storage: fall back to defaults
   }
-  if (isFlash(values) && values.mode === "attack") values.mode = "notes";
   return values;
 }
 
@@ -282,11 +339,15 @@ export const settings = {
     if (key === "mode" && !testModes(values).some((mode) => mode === value)) return;
     const before = values;
     values = { ...values, [key]: value };
-    // Presentations are mutually exclusive, and flash has no attack mode.
+    if (key === "handBalance") values.clef = clefForBalance(values.handBalance);
+    if (key === "clef") {
+      const mix = before.clef === "grand" ? before.handBalance : 0;
+      values.handBalance = balanceForClef(values.clef, mix);
+    }
+    // Attack suspends the saved Flash preference, so switching presentation keeps the format.
     if (value === true && PRESENTATION_KEYS.some((presentation) => presentation === key)) {
       for (const presentation of PRESENTATION_KEYS) values[presentation] = presentation === key;
     }
-    if (isFlash(values) && values.mode === "attack") values.mode = "notes";
     save(values);
     // Announce the key that was set, then any it changed along with it.
     publish([key, ...settingKeys.filter((k) => k !== key && values[k] !== before[k])]);

@@ -73,13 +73,14 @@ export function createMelodicChordPool(notes, options, rng) {
   const sevenths = shaped("sevenths");
 
   return {
-    /** @param {number | null} previous */
-    choices(previous) {
+    /** @param {number | null} previous @param {"bottom" | "top"} [voice] @param {number} [requestedSize] */
+    choices(previous, voice = "bottom", requestedSize) {
       const family = style === "both" ? (rng() < 0.5 ? "triads" : "sevenths") : style;
       const buckets = family === "random" ? random : family === "triads" ? triads : sevenths;
       const max = Math.min(sizeLimit, family === "triads" ? 3 : family === "sevenths" ? 4 : sizeLimit);
-      for (let size = chordSize(rng, max, options.chordPower); size > 1; size--) {
-        const playable = buckets[size].filter(({ bottom }) => previous === null || Math.abs(bottom - previous) <= leap);
+      for (let size = requestedSize ?? chordSize(rng, max, options.chordPower); size > 1; size--) {
+        const playable = buckets[size].filter(({ bottom, top }) =>
+          previous === null || Math.abs((voice === "top" ? top.d : bottom) - previous) <= leap);
         if (playable.length) return playable;
       }
       return [];

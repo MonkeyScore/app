@@ -22,10 +22,10 @@ Content column 62.5rem (1000px at 16px). The root font size grows on big screens
 (`clamp(16px, min(0.95vw, 1.6vh), 28px)`: from about 1700x1000 up), and the staff's size in px follows it,
 so a 1920x1080 or 1440p screen gets a wider column and bigger notes rather than a small island.
 
-- **Top bar**: logo, nav icons (test, stats, settings).
-- **Test config bar**: presentation (default / memory / ear, one at a time) | batch (memory: 2/4/8/custom;
-  ear: 1/2/3/custom) | mode (notes, time, attack, zen) | length (presets + custom). Sections grow in and
-  collapse by width when they appear or go, so the others slide instead of jumping.
+- **Top bar** groups Test, Lessons, and Pieces before a divider, followed by Stats, Settings, and user settings.
+- **Practice controls** begin with Read, Memory, and Ear. Test adds format and length or speed.
+  Pieces adds difficulty, favourites, and search. Flash and its duration slide out beneath Memory.
+  Generated tests use the generation method in Settings.
 - **Above the staff**: level, clef, key (+ ", chromatic"), single / chords, and "range"
   (max leap and ledger lines; the values in its tooltip) are dropdowns. Key opens side panels (random / major / minor / harmonic minor), then diatonic /
   chromatic below a line; chords opens density / style / max notes; leaps and ledger lines are two columns
@@ -48,14 +48,11 @@ so a 1920x1080 or 1440p screen gets a wider column and bigger notes rather than 
 - **Short screens** (a phone held sideways, height ≤ 500px): the name shortens to "ms", the test bar moves up
   beside it on one row, tighter spacing, no keyboard hints, shorter on-screen keys and one staff line, so the
   test fits without scrolling (on-screen keyboard included from ~840px wide). On phones the test bar
-  shortens the unselected labels to four letters (dflt, memo, note, attk) and drops their icons; group
-  sizes and lengths fold to the selected value (dashed underline), and clicking it slides the rest in; the selected ones keep their full
-  name, unless the bar still doesn't fit on one row (then they shorten too).
-- **Header**: logo, test / stats / settings, and a user-settings button (placeholder for now).
-- **Per-presentation settings**: default, memory and ear each keep their own mode, length and notation
-  (clef, key, accidentals, leaps, ledger lines, chords). Switching presentation brings back the ones last
-  used there; the first switch copies the current ones. Picking a ranked level switches to default first.
-  Reset settings starts all three over.
+  can shorten labels and drop their icons to fit. Value controls show the selected value and open
+  a vertical menu aligned with the selected value. The wrench opens the custom value and quick-pick editor.
+- **Per-presentation settings** keep generated notation (clef, key, accidentals, leaps, ledger lines,
+  chords). Material, format and length carry across presentation changes. Picking a ranked level
+  switches to Read.
 - **Share settings** (icon at the end of the line above the staff, or the command line): a dialog with
   groups to include (test and notation: what sets the difficulty; both on), a link and a copy button.
   The link is `?s=` + base64url JSON of the chosen groups and their non-default values; opening it applies
@@ -65,15 +62,14 @@ so a 1920x1080 or 1440p screen gets a wider column and bigger notes rather than 
   and action, settings open a submenu of their values, themes preview as you move through them.
   The footer theme name opens the theme list.
 
-## Modes
+## Formats
 
-| Mode | Values | Notes |
+| Format | Values | Notes |
 |---|---|---|
-| notes | 8 / 16 / 32 / 64 / custom (1–999) | Play a fixed count. |
-| time | 15 / 30 / 60 / 120 / custom (5–3600) s | Play as many as possible. |
-| attack | 20 / 30 / 45 / 60 npm start | One staff line scrolls toward a hit line after the key signature; speed rises 20 npm per minute. Notes can be played early (in order). A note reaching the line costs a life (3 lives), turns red and stays current: the notes spring back 4 slots, then restart slowly and speed back up over 2.5 s. Wrong notes cost time only. Score: notes played on time; also speed reached and missed count. Memory and ear work here too. |
-| zen | — | Free play, no scoring. |
-| custom | — | User-defined note sequence (later). |
+| Complete | 8 / 16 / 32 / 64 / custom (1–999) for Generated | Play a fixed count or the whole excerpt. |
+| Timed | 15 / 30 / 60 / 120 / custom (5–3600) s | Play until the timer or the end of the excerpt, whichever comes first. |
+| Attack | 20 / 30 / 45 / 60 npm start | One staff line scrolls toward a hit line. Speed rises 20 npm per minute. A late note costs a life and stays current as the staff springs back. The run ends after three lost lives or at the end of the excerpt. |
+| Zen | — | Play an endless stream of generated notes and finish manually. |
 
 Toggles (combine with notes / time / attack):
 
@@ -177,10 +173,12 @@ restart immediately, as in MonkeyType.)
 ## Results
 
 - **npm**: items (notes or chords) completed per minute; wrong notes cost time rather than being skipped.
-  The first item starts the clock, so it is excluded from speed.
+  The first key press starts the clock. If the opening target resolves within the chord window,
+  its completion starts the pace measurement. A later opening completion counts as a timed target.
 - **acc**: correct key presses / all key presses. **notes**: first try / needed correction.
 - **consistency**: evenness of time between items (MonkeyType's formula on the coefficient of variation).
-- Speed-over-time chart (npm, wrong-note marks) with hover tooltip.
+- The results chart plots recent npm at completion times, using up to four intervals.
+  Wrong-note marks use the elapsed playing time of each press.
 - Missed-notes map: a piano tinted by miss rate per pitch, plus the most-missed list.
 - Personal bests per ranked level + mode + length, plus practice (see Ranked levels), stored locally.
 

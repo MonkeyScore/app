@@ -38,11 +38,12 @@ export function matchingLevel(cfg) {
 
 /** Resolve the global preference for a practice run under these notation settings. */
 export function generationFor(cfg) {
-  return ["melodic", "harmony"].includes(cfg.generation) && !matchingLevel(cfg) ? cfg.generation : "random";
+  return cfg.material !== "pieces" && ["melodic", "harmony"].includes(cfg.generation) && !matchingLevel(cfg) ? cfg.generation : "random";
 }
 
 /** Why a test with these settings is or isn't ranked: { level, ranked, reason }. */
 export function rankStatus(cfg, { hints = false } = {}) {
+  if (cfg.material === "pieces") return { level: null, ranked: false, reason: "piece practice" };
   const level = matchingLevel(cfg);
   if (!level) return { level: null, ranked: false, reason: "custom settings" };
   if (!RANKED_LENGTHS[cfg.mode]?.includes(modeValue(cfg))) return { level, ranked: false, reason: `ranked lengths: ${rankedLengthLabel}` };
@@ -54,7 +55,7 @@ export function rankStatus(cfg, { hints = false } = {}) {
 
 // Your own ("custom") settings are remembered when you switch to a level, so "custom" brings them back.
 const CUSTOM_KEY = "monkeyscore.customSettings";
-const LEVEL_KEYS = [...new Set(LEVELS.flatMap((l) => Object.keys(l.settings)))];
+const LEVEL_KEYS = [...new Set(LEVELS.flatMap((l) => Object.keys(l.settings))), "handBalance"];
 
 let remembered = (() => {
   try {

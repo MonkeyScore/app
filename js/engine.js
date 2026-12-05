@@ -18,6 +18,7 @@ import { midiOf } from "./music.js";
  * @template {EngineItem} Item
  * @typedef {Pick<import("./settings.js").Settings, "mode" | "chordWindow" | "ignoreOctave"> & {
  *   items: Item[], generateMore?: ((count: number) => Item[]) | null,
+ *   finishOnLastItem?: boolean,
  *   isOutsideMidiRange?: ((midi: number) => boolean) | null,
  * }} EngineOptions
  */
@@ -155,7 +156,7 @@ export class TestEngine {
   finish(now) {
     if (this.state === "done") return;
     this.state = "done";
-    this.endTime = now;
+    this.endTime = this.pausedAt == null ? now : Math.min(now, this.pausedAt);
     this.attempt = null;
   }
 
@@ -250,7 +251,7 @@ export class TestEngine {
     this.index++;
     this.attempt = null;
 
-    if (this.opts.mode === "notes" && this.index >= this.items.length) this.finish(now);
+    if ((this.opts.finishOnLastItem ?? this.opts.mode === "notes") && this.index >= this.items.length) this.finish(now);
     else if (this.opts.generateMore && this.index > this.items.length - 30) {
       const more = this.opts.generateMore(100);
       this.items.push(...more);

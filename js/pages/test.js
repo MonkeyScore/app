@@ -1,5 +1,5 @@
 // Test page: config bar, staff lines with caret, input handling, live counter, results.
-import { MODE_VALUE_KEYS, OPTIONS, TEST_NUMBERS, TEST_PRESET_KEYS, settings, testModes } from "../settings.js";
+import { ATTACK_FLASH_REASON, MODE_LABELS, OPTIONS, TEST_NUMBERS, TEST_PRESET_KEYS, formatUnavailable, formatValueKey, isFlash, modeValue, settings, testModes } from "../settings.js";
 import { presentationOf, setPresentation } from "../profiles.js";
 import { keyName, midiOf, pitchFromDiatonic, staffRange } from "../music.js";
 import { keyMenuItems } from "../key-menu.js";
@@ -24,6 +24,9 @@ import { askNumber, isPaletteOpen, openShare } from "../palette.js";
 import { closeMenu, isMenuOpen, openMenu } from "../menu.js";
 import { valueLabel } from "../setting-defs.js";
 import { debug } from "../debug.js";
+import { matchingPieces, randomPiece } from "../pieces.js";
+import { addPieceResult, openPieceSearch, pieceCredit } from "../piece-ui.js";
+import { handLabel, openHandArrangement } from "../hand-arrangement.js";
 
 const STAFF_SPACE = { small: 10, medium: 14, large: 18, xl: 22 }; // px at the base font size (16px)
 /** Staff space in px: grows with the page's font size, which grows on big screens (style.css). */
@@ -39,12 +42,12 @@ const spring = (p) => 1 - Math.exp(-6 * p) * Math.cos(10 * p); // damped spring,
 // How notes are presented: read them (default), memorize them (optionally from a timed flash preview),
 // or hear them. Mutually exclusive.
 const PRESENTATIONS = [
-  ["default", "note"],
-  ["memory", "eyeOff"],
-  ["ear", "ear"],
+  ["default", "read", "note"],
+  ["memory", "memory", "eyeOff"],
+  ["ear", "ear", "ear"],
 ];
 // Short labels for the test bar on phones (the selected one keeps its full name; style.css).
-const SHORT_LABEL = { default: "dflt", memory: "memo", notes: "note", attack: "attk" };
+const SHORT_LABEL = { memory: "memo", complete: "full", attack: "attk" };
 const barLabel = (label) =>
   SHORT_LABEL[label] ? `<span class="label-full">${label}</span><span class="label-short">${SHORT_LABEL[label]}</span>` : `<span>${label}</span>`;
 const MODES = [
@@ -53,12 +56,12 @@ const MODES = [
   ["attack", "bolt"],
   ["zen", "mountain"],
 ];
-const MODE_ICONS = Object.fromEntries(MODES);
 const DEFAULT_OCTAVE = { treble: 4, bass: 2, grand: 3 }; // octave of the Z key per clef
 // Settings that need a new test vs. ones that only change how it looks.
 const RESTART_KEYS = new Set([
+  "material", "pieceDifficulty", "pieceFavouritesOnly",
   "mode", "notesCount", "timeLimit", "attackSpeed", "chords", "memory", "ear", "memoryFlash", "flashDuration",
-  "clef", "keySignature", "accidentals", "ledgerLines", "maxChordNotes", "maxLeap", "chordStyle", "generation", "harmonyBatch", "leftHand", "rightHand", "leftSpacing", "rightSpacing",
+  "clef", "keySignature", "accidentals", "ledgerLines", "maxChordNotes", "maxLeap", "chordStyle", "generation", "harmonyBatch", "leftNotes", "rightNotes", "handBalance",
   "chordWindow", "ignoreOctave", "fitRange", "memoryBatch", "earBatch", "chordPower", "paceCaret", "paceCaretNpm", "keyLights", "keyLightChannel",
 ]);
 const REDRAW_KEYS = new Set(["noteSize", "caretStyle", "smoothCaret", "fontFamily", "staffLines", "noteNames", "chordNames", "barLines"]);
@@ -72,13 +75,13 @@ const MIDI_MENU = [
   { pc: 2, name: "D", label: (s) => `chords ${onOff(s.chords)}`, run: (s) => settings.set("chords", !s.chords) },
   { pc: 4, name: "E", label: (s) => `memory ${onOff(s.memory)}`, run: (s) => setPresentation(s.memory ? "default" : "memory") },
   { pc: 5, name: "F", label: (s) => `ear ${onOff(s.ear)}`, run: (s) => setPresentation(s.ear ? "default" : "ear") },
-  { pc: 7, name: "G", label: (s) => `mode: ${s.mode}`, run: (s) => settings.set("mode", cycle(testModes(s), s.mode)) },
+  { pc: 7, name: "G", label: (s) => `format: ${MODE_LABELS[s.mode]}`, run: (s) => settings.set("mode", cycle(testModes(s), s.mode)) },
   {
     pc: 9,
     name: "A",
-    label: (s) => (MODE_VALUE_KEYS[s.mode] ? `length: ${s[MODE_VALUE_KEYS[s.mode]]}` : "length: -"),
+    label: (s) => formatValueKey(s) ? `${s.mode === "attack" ? "speed" : "length"}: ${modeValue(s)}` : "length: -",
     run: (s) => {
-      const key = MODE_VALUE_KEYS[s.mode];
+      const key = formatValueKey(s);
       if (key) settings.set(key, cycle(quickPicks(s, key), s[key]));
     },
   },
@@ -96,13 +99,16 @@ const COMPACT_PIANO = matchMedia("(max-width: 540px)");
 const SHORT_SCREEN = matchMedia("(max-height: 500px)");
 const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)");
 
-export function mount(container) {
+export function mount(container, { lessons = false } = {}) {
+  activeLesson = lessons ? continueLesson(loadLessonProgress()) : null;
   root = document.createElement("div");
   root.className = "test-page";
   root.innerHTML = `
-    <div class="config-bar" role="toolbar" aria-label="test configuration">
-      <div class="config-section" data-section="presentation"></div><div class="config-section" data-section="mode"></div>
+    <div class="practice-controls"${lessons ? " hidden" : ""}><div class="config-bar" role="group" aria-label="Practice configuration">
+      <div class="config-section" data-section="presentation" role="group" aria-label="Presentation"></div>
+      <div class="config-section" data-section="options" role="group" aria-label="Practice options"></div>
     </div>
+    <div class="flash-drawer" inert><div><div class="flash-controls" role="group" aria-label="Memory flash settings"></div></div></div></div>
     <div class="lesson-options" role="group" aria-label="Lesson options" hidden>
       <button class="meta-pick" data-lesson-action="browse" aria-haspopup="dialog"${tipAttr("Browse lessons")}><span></span>${icon("chevron")}</button>
       <button class="lesson-icon-button" data-lesson-action="info" aria-haspopup="dialog" aria-label="Lesson info"${tipAttr("Lesson info")}>${icon("info")}</button>
@@ -125,12 +131,16 @@ export function mount(container) {
     </div>
     <button class="restart-button" aria-label="restart test">${icon("restart")}</button>
     <dialog class="lesson-info" aria-labelledby="lesson-info-title"></dialog>
-    <dialog class="lesson-catalog" aria-labelledby="lesson-catalog-title"></dialog>`;
+    <dialog class="lesson-catalog" aria-labelledby="lesson-catalog-title"></dialog>
+    <dialog class="piece-search" aria-labelledby="piece-search-title"></dialog>
+    <dialog class="hand-dialog" aria-label="Hands and clef"></dialog>`;
   container.appendChild(root);
   els = {
     config: root.querySelector(".config-bar"),
+    drawer: root.querySelector(".flash-drawer"),
+    flash: root.querySelector(".flash-controls"),
     configPresentation: root.querySelector('[data-section="presentation"]'),
-    configMode: root.querySelector('[data-section="mode"]'),
+    configMode: root.querySelector('[data-section="options"]'),
     area: root.querySelector(".test-area"),
     counter: root.querySelector(".test-counter"),
     meta: root.querySelector(".test-meta"),
@@ -141,6 +151,8 @@ export function mount(container) {
     lessonInfo: root.querySelector(".lesson-info"),
     lessonResult: root.querySelector(".lesson-result"),
     lessonCatalog: root.querySelector(".lesson-catalog"),
+    pieceSearch: root.querySelector(".piece-search"),
+    handDialog: root.querySelector(".hand-dialog"),
     menu: root.querySelector(".midi-menu"),
     piano: root.querySelector(".piano-wrap"),
     pianoKeys: root.querySelector(".piano-keys"),
@@ -148,12 +160,11 @@ export function mount(container) {
     restart: root.querySelector(".restart-button"),
   };
 
-  els.config.addEventListener("click", onConfigClick);
-  const onOutside = (e) => !els.config.contains(e.target) && foldNumberPicks();
-  document.addEventListener("pointerdown", onOutside);
+  els.config.parentElement.addEventListener("click", onConfigClick);
+  els.config.addEventListener("scroll", layoutConfigBar);
   els.meta.addEventListener("click", onMetaClick);
   root.addEventListener("click", onLessonClick);
-  for (const dialog of [els.lessonInfo, els.lessonCatalog]) {
+  for (const dialog of [els.lessonInfo, els.lessonCatalog, els.pieceSearch]) {
     dialog.addEventListener("keydown", (e) => e.stopPropagation());
   }
   els.restart.addEventListener("click", (e) => {
@@ -167,11 +178,12 @@ export function mount(container) {
     for (const { target } of entries) {
       if (target === els.staff) draw();
       else if (target === els.lessonInfo) drawLessonInfo();
-      else markConfigWrap();
+      else layoutConfigBar();
     }
   });
   resizeObserver.observe(els.staff);
   resizeObserver.observe(els.config);
+  resizeObserver.observe(els.flash);
   resizeObserver.observe(els.configPresentation); // (their widths change as groups grow in or collapse)
   resizeObserver.observe(els.configMode);
   resizeObserver.observe(els.lessonInfo);
@@ -183,7 +195,6 @@ export function mount(container) {
   SHORT_SCREEN.addEventListener("change", onScreenHeight);
   COMPACT_PIANO.addEventListener("change", onPianoWidth);
   cleanups = [
-    () => document.removeEventListener("pointerdown", onOutside),
     () => SHORT_SCREEN.removeEventListener("change", onScreenHeight),
     () => COMPACT_PIANO.removeEventListener("change", onPianoWidth),
     () => keyboardInput.detach(),
@@ -206,7 +217,7 @@ export function mount(container) {
     () => stopAutoplay(),
   ];
 
-  renderConfig();
+  if (!lessons) renderConfig();
   renderPiano();
   restart();
 }
@@ -240,8 +251,10 @@ function onSetting(key) {
     }
     return;
   }
-  if (key === "clef") keyboardInput.setOctave(DEFAULT_OCTAVE[settings.get("clef")]);
-  if (key === "clef" || key === "ledgerLines") renderPiano();
+  if (settings.get("material") === "generated") {
+    if (key === "clef") keyboardInput.setOctave(DEFAULT_OCTAVE[settings.get("clef")]);
+    if (key === "clef" || key === "ledgerLines") renderPiano();
+  }
   if (RESTART_KEYS.has(key)) {
     renderConfig();
     if (menuChange) renderMidiMenu();
@@ -251,23 +264,25 @@ function onSetting(key) {
 }
 
 // Several settings often change together (e.g. memory off + ear on): restart once, after the last.
-let restartQueued = false;
+let restartQueuedFor = null;
 function scheduleRestart() {
-  if (restartQueued) return;
-  restartQueued = true;
+  if (restartQueuedFor === root) return;
+  const queuedPage = root;
+  restartQueuedFor = queuedPage;
   queueMicrotask(() => {
-    restartQueued = false;
-    if (root?.isConnected) restart();
+    if (restartQueuedFor === queuedPage) restartQueuedFor = null;
+    if (queuedPage.isConnected) startTest(test?.piece);
   });
 }
 
 const showingResults = () => !els.results.hidden || !els.lessonResult.hidden;
-const lessonDialogOpen = () => els.lessonInfo.open || els.lessonCatalog.open;
+const practiceDialogOpen = () => els.lessonInfo.open || els.lessonCatalog.open || els.pieceSearch.open || els.handDialog.open;
 
 function onKeyDown(e) {
-  if (isMenuOpen() || isPaletteOpen() || lessonDialogOpen()) return;
+  if (isMenuOpen() || isPaletteOpen() || practiceDialogOpen()) return;
   if (test?.lesson && (e.key === "Tab" || e.code === "Space" || e.target.closest("button"))) return;
-  if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+  if (e.target.closest("button, a, select") && (e.key === "Tab" || e.code === "Space" || e.key === "Enter")) return;
+  if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
     e.preventDefault();
     restart();
   } else if (e.code === "Space" && !e.repeat && !showingResults() && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
@@ -370,84 +385,89 @@ function stopAutoplay() {
 
 
 
-/**
- * Number choices (group size, length, flash duration) show only the selected one; clicking it slides
- * the others in, and a pick (or a click elsewhere) folds them away again (style.css: .number-pick).
- */
-function foldNumberPicks(except = null) {
-  els.config.querySelectorAll(".number-pick.open").forEach((p) => p !== except && p.classList.remove("open"));
+function numberLabel(key, value) {
+  if (key === "timeLimit" || key === "flashDuration") return `${value / (TEST_NUMBERS[key].units ?? 1)}s`;
+  if (key === "attackSpeed") return `${value} npm`;
+  return String(value);
 }
 
 function renderConfig() {
   const s = settings.all();
-  const button = (key, value, label, iconName, active, disabled = false) =>
-    `<button class="text-button${active ? " active" : ""}" data-key="${key}" data-value='${JSON.stringify(value)}'${disabled ? " disabled" : ""}${iconName ? ` aria-label="${label}"${tipAttr(label)}` : ""}>${iconName ? icon(iconName) : ""}${barLabel(label)}</button>`;
-  // Custom value button: the wrench, plus the value when it's the one in use.
-  const custom = (key, isCustom, value) => {
-    const tip = `custom ${TEST_NUMBERS[key].title} and quick picks`;
-    return `<button class="text-button custom-pick${isCustom ? " active" : ""}" data-action="custom-number" data-setting="${key}" aria-label="${tip}"${tipAttr(tip)}>${icon("wrench")}${isCustom ? `<span>: ${value}</span>` : ""}</button>`;
-  };
-  const labeledPick = (key, symbol, title) => {
-    const value = s[key];
-    const { units } = TEST_NUMBERS[key];
-    const presets = quickPicks(s, key);
-    const choices = [...new Set([...presets, value])].sort((a, b) => a - b);
+  const button = (key, value, label, iconName, active, unavailable = "") =>
+    `<button class="text-button${active ? " active" : ""}" data-key="${key}" data-value='${JSON.stringify(value)}'
+      aria-pressed="${active}"${unavailable ? ' aria-disabled="true"' : ""} aria-label="${label}"${tipAttr(unavailable || label)}>${icon(iconName)}${barLabel(label)}</button>`;
+  const numberPick = (key) => {
+    const label = numberLabel(key, s[key]);
+    const { title } = TEST_NUMBERS[key];
     return {
       id: key,
-      html: `<span class="number-pick-label" aria-hidden="true">${icon(symbol)}:</span>
-        <span class="number-pick" role="group" aria-label="${title}">
-          ${choices.map((v) => button(key, v, units ? `${v / units}s` : v, null, v === value)).join("")}
-          ${custom(key, false)}
-        </span>`,
+      html: `<button class="text-button active config-pick" data-action="number-pick" data-setting="${key}"
+        aria-haspopup="menu" aria-expanded="false" aria-label="${title}: ${label}"${tipAttr(title)}><span>${label}</span>${icon("chevron")}</button>`,
     };
   };
-  const current = activeLesson ? "lessons" : presentationOf(s);
+  const current = presentationOf(s);
   const presentationButton = (value, label, iconName, active) =>
     `<button class="text-button${active ? " active" : ""}" data-action="presentation" data-value="${value}" aria-pressed="${active}" aria-label="${label}">${icon(iconName)}${barLabel(label)}</button>`;
   const presentationGroups = [
     {
       id: "presentation",
-      html: presentationButton("lessons", "Lessons", "lines", current === "lessons") +
-        PRESENTATIONS.map(([p, ic]) => presentationButton(p, p, ic, current === p)).join(""),
+      html: PRESENTATIONS.map(([p, label, ic]) => presentationButton(p, label, ic, current === p)).join(""),
     },
   ];
   // How many notes at a time: memorized (memory) or heard in a row (ear).
+  const flashGroups = [];
   if (current === "memory") {
-    presentationGroups.push(labeledPick("memoryBatch", "note", "memory batch size"));
-    presentationGroups.push({
+    const flash = isFlash(s);
+    const flashUnavailable = s.material !== "pieces" && s.mode === "attack";
+    presentationGroups.push(numberPick("memoryBatch"));
+    flashGroups.push({
       id: "memoryFlash",
-      html: `<button class="text-button${s.memoryFlash ? " active" : ""}" role="switch" aria-label="flash" aria-checked="${s.memoryFlash}" data-key="memoryFlash" data-value="${!s.memoryFlash}"${tipAttr("flash preview")}>${icon("bolt")}<span>flash</span></button>`,
+      html: `<button class="text-button${flash ? " active" : ""}" role="switch" aria-label="flash" aria-checked="${flash}" data-key="memoryFlash" data-value="${!flash}"
+        ${flashUnavailable ? 'aria-disabled="true"' : ""}${tipAttr(flashUnavailable ? ATTACK_FLASH_REASON : "flash preview")}>${icon("bolt")}<span>flash</span></button>`,
     });
-    if (s.memoryFlash) presentationGroups.push(labeledPick("flashDuration", "clock", "flash preview duration"));
+    if (flash) flashGroups.push(numberPick("flashDuration"));
   } else if (current === "ear") {
-    presentationGroups.push(labeledPick("earBatch", "note", "ear group size"));
+    presentationGroups.push(numberPick("earBatch"));
   }
-  const modeGroups = [];
-  if (current !== "lessons") {
-    const modes = testModes(s);
-    modeGroups.push({
-      id: "modes",
-      html: `<span class="divider section-divider"></span>` +
-        MODES.map(([mode, ic]) => button("mode", mode, mode, ic, s.mode === mode, !modes.includes(mode))).join(""),
+  const optionGroups = [];
+  if (s.material === "pieces") {
+    optionGroups.push({
+      id: "piece-options",
+      html: `<button class="text-button active" data-action="piece-difficulty" aria-haspopup="menu" aria-label="Difficulty: ${s.pieceDifficulty}"${tipAttr("Piece difficulty")}>${s.pieceDifficulty === "all" ? "all levels" : s.pieceDifficulty}${icon("chevron")}</button>
+        <button class="text-button piece-heart" data-key="pieceFavouritesOnly" data-value="${!s.pieceFavouritesOnly}" aria-label="Favourites only" aria-pressed="${s.pieceFavouritesOnly}"${tipAttr("Favourites only")}>${icon("heart")}</button>
+        <button class="text-button" data-action="piece-search" aria-label="Search pieces" aria-haspopup="dialog"${tipAttr("Search pieces")}>${icon("search")}</button>`,
     });
-    const valueKey = MODE_VALUE_KEYS[s.mode];
-    if (valueKey) modeGroups.push(labeledPick(valueKey, MODE_ICONS[s.mode], TEST_NUMBERS[valueKey].title));
+  } else {
+    optionGroups.push({
+      id: "modes",
+      html: MODES.map(([mode, ic]) => button("mode", mode, MODE_LABELS[mode], ic, s.mode === mode, formatUnavailable(mode, s))).join(""),
+    });
+    const valueKey = formatValueKey(s);
+    if (valueKey) optionGroups.push(numberPick(valueKey));
   }
   const animate = els.configPresentation.childElementCount > 0 && !REDUCED_MOTION.matches;
   syncGroups(els.configPresentation, presentationGroups, animate);
-  syncGroups(els.configMode, modeGroups, animate);
-  markConfigWrap();
+  syncGroups(els.configMode, optionGroups, animate);
+  if (current === "memory") syncGroups(els.flash, flashGroups, false);
+  els.drawer.inert = current !== "memory";
+  els.drawer.classList.toggle("open", current === "memory");
+  layoutConfigBar();
 }
 
-/**
- * When the two sections sit on separate rows, drop the divider between them. On a phone held sideways
- * the bar stays on one row: if it still doesn't fit, the selected labels get short too ("tight").
- */
-function markConfigWrap() {
-  const { config, configPresentation: a, configMode: b } = els;
-  config.classList.toggle("wrapped", b.childElementCount > 0 && b.offsetTop > a.offsetTop + a.offsetHeight / 2);
+function layoutConfigBar() {
+  const { config } = els;
   config.classList.remove("tight");
   if (SHORT_SCREEN.matches && config.scrollWidth > config.clientWidth + 1) config.classList.add("tight");
+  const memory = config.querySelector('[data-value="memory"]');
+  if (memory) {
+    const left = memory.getBoundingClientRect().left - config.getBoundingClientRect().left;
+    els.drawer.style.paddingLeft = `${Math.max(0, Math.min(left, config.clientWidth - els.flash.offsetWidth))}px`;
+  }
+  const sections = [...config.children];
+  const bounds = sections.map((section) => section.getBoundingClientRect());
+  for (let i = 1; i < sections.length; i++) {
+    sections[i].classList.toggle("new-row", bounds[i].top >= bounds[i - 1].bottom - 0.5);
+  }
 }
 
 const GROUP_MOTION = { duration: 260, easing: "cubic-bezier(0.3, 0, 0.2, 1)" };
@@ -483,8 +503,8 @@ function syncGroups(container, groups, animate) {
   }
 
   let prev = null;
-  groups.forEach((g, i) => {
-    const html = (i > 0 ? `<span class="divider"></span>` : "") + g.html;
+  groups.forEach((g) => {
+    const html = g.html;
     let el = live.get(g.id) ?? leaving.get(g.id);
     const returning = leaving.has(g.id);
     const changed = el?.dataset.html !== html;
@@ -537,26 +557,51 @@ async function askTestNumber(key) {
   settings.set(key, Math.round(r.value * units));
 }
 
-async function onConfigClick(e) {
+function openNumberPick(anchor) {
+  const key = anchor.dataset.setting;
+  const s = settings.all();
+  const selected = s[key];
+  const choices = [...new Set([...quickPicks(s, key), selected])].sort((a, b) => a - b);
+  const restoreFocus = () => els.config.parentElement.querySelector(`[data-setting="${key}"]`)?.focus({ preventScroll: true });
+  openMenu(anchor, [
+    ...choices.map((value) => ({
+      label: numberLabel(key, value),
+      active: selected === value,
+      run: () => {
+        closeMenu();
+        settings.set(key, value);
+        restoreFocus();
+      },
+    })),
+    { icon: "wrench", label: "Custom value and quick picks", tip: "Custom value and quick picks", run: async () => {
+      closeMenu();
+      await askTestNumber(key);
+      restoreFocus();
+    } },
+  ], { keyboard: true, alignValue: anchor.querySelector("span") });
+}
+
+function onConfigClick(e) {
   const btn = e.target.closest("button");
   if (!btn || btn.disabled || btn.closest("[data-leaving]")) return;
+  if (btn.getAttribute("aria-disabled") === "true") return notify(btn.dataset.tip);
+  if (btn.dataset.action === "number-pick") return openNumberPick(btn);
   btn.blur();
-  const pick = btn.closest(".number-pick");
-  foldNumberPicks(pick);
-  if (pick) {
-    // folded: the click unfolds it; unfolded: picking the selected one again just folds it
-    if (!pick.classList.contains("open")) return pick.classList.add("open");
-    if (btn.classList.contains("active") && !btn.dataset.action) return pick.classList.remove("open");
-    pick.classList.remove("open");
+  if (btn.dataset.action === "piece-difficulty") {
+    return openMenu(btn, () => OPTIONS.pieceDifficulty.map((v) => ({
+      label: v === "all" ? "all difficulties" : v, active: settings.get("pieceDifficulty") === v,
+      run: () => { closeMenu(); settings.set("pieceDifficulty", v); },
+    })));
+  }
+  if (btn.dataset.action === "piece-search") {
+    closeMenu();
+    return openPieceSearch(els.pieceSearch, btn, settings.all(), (piece) => {
+      startTest(piece);
+      els.staff.focus({ preventScroll: true });
+    });
   }
   if (btn.dataset.key) settings.set(btn.dataset.key, JSON.parse(btn.dataset.value));
-  else if (btn.dataset.action === "presentation") {
-    if (btn.dataset.value === "lessons") return selectLesson(continueLesson(loadLessonProgress()));
-    const leavingLesson = !!activeLesson;
-    activeLesson = null;
-    setPresentation(btn.dataset.value);
-    if (leavingLesson) scheduleRestart();
-  } else if (btn.dataset.action === "custom-number") await askTestNumber(btn.dataset.setting);
+  else if (btn.dataset.action === "presentation") setPresentation(btn.dataset.value);
 }
 
 // ---- on-screen piano and input hint ----
@@ -594,6 +639,10 @@ function renderPiano() {
       els.pianoNav.querySelector('[data-lesson-action="octave-down"]').disabled = octave <= octaveOf(lesson.low);
       els.pianoNav.querySelector('[data-lesson-action="octave-up"]').disabled = octave >= lastPianoOctave(lesson);
     }
+  } else if (test?.piece) {
+    const pitches = test.piece.bars.flat().map((event) => event.midi);
+    low = Math.min(...pitches);
+    high = Math.max(...pitches);
   } else {
     [low, high] = pianoRange(s.clef, s.ledgerLines);
   }
@@ -684,7 +733,8 @@ function earNextDelay() {
   const beat = earBeat();
   const now = performance.now();
   if (!test.earPlayStart) return beat;
-  const bar = EAR_BAR_BEATS * beat;
+  const meter = test.piece?.meter;
+  const bar = (meter ? meter[0] * 4 / meter[1] : EAR_BAR_BEATS) * beat;
   const bars = Math.max(1, Math.ceil((now + EAR_MIN_REST_BEATS * beat - test.earPlayStart) / bar));
   return test.earPlayStart + bars * bar - now;
 }
@@ -773,12 +823,17 @@ function playSequence(a, b) {
   const { items } = test.engine;
   const beat = earBeat();
   test.earPlayStart = performance.now(); // (the bar the next group counts from)
-  test.earPlayEnd = test.earPlayStart + (b - a - 1) * beat;
+  let offset = 0;
   for (let i = a; i < b; i++) {
+    const rhythm = items[i].rhythm;
+    const tick = beat / 4;
+    const duration = rhythm ? (rhythm.grace ? 0.5 : rhythm.soundingTicks ?? rhythm.ticks) * tick * 0.94 / 1000 : 0.9;
+    test.earPlayEnd = test.earPlayStart + offset;
     test.earSequence.timeout(i, () => {
-      audio.play(items[i].notes.map(midiOf), 0.9);
+      audio.play(items[i].notes.map(midiOf), duration);
       view?.pulse(i);
-    }, (i - a) * beat);
+    }, offset);
+    offset += rhythm ? (rhythm.grace ? 0.5 : (rhythm.advance ?? rhythm.ticks) + (rhythm.restAfter ?? 0)) * tick : beat;
   }
 }
 
@@ -791,7 +846,7 @@ function playCurrent() {
   const engine = test?.engine;
   const item = engine?.items[engine.index];
   if (!item || engine.state === "done") return false;
-  if (test.cfg.ear && test.cfg.earBatch > 1) {
+  if (test.cfg.ear && (test.cfg.earBatch > 1 || test.piece)) {
     if (test.earTempoPending) logEarWait();
     playSequence(...groupRange(engine.index, test.cfg, engine.items.length));
     return true;
@@ -959,7 +1014,17 @@ function disposeRun() {
 }
 
 function restart() {
+  const s = settings.all();
+  const changedTest = test && ((s.material !== "pieces" && (s.mode !== test.cfg.mode || modeValue(s) !== modeValue(test.cfg))) ||
+    presentationOf(s) !== presentationOf(test.cfg));
+  startTest(changedTest ? test.piece : null);
+}
+
+function startTest(selectedPiece = null) {
   if (els.lessonInfo.open) els.lessonInfo.close();
+  if (els.pieceSearch.open) els.pieceSearch.close();
+  const previousPiece = test?.piece;
+  const wasPieces = test?.cfg.material === "pieces";
   resultChartObserver?.disconnect();
   resultChartObserver = null;
   disposeRun();
@@ -970,7 +1035,12 @@ function restart() {
     const names = themeNames().filter((n) => n !== settings.get("theme"));
     settings.set("theme", names[Math.floor(Math.random() * names.length)]);
   }
-  test = createTestRun(settings.all(), activeLesson);
+  const s = settings.all();
+  let piece = null;
+  if (!activeLesson && s.material === "pieces") {
+    piece = selectedPiece && matchingPieces(s).includes(selectedPiece) ? selectedPiece : randomPiece(s, previousPiece?.id);
+  }
+  test = createTestRun(s, activeLesson, piece);
   const { cfg, lesson } = test;
   if (!test.attack) {
     view = createPagedStaff(els.staff, test, () => {
@@ -988,15 +1058,17 @@ function restart() {
   els.restart.hidden = false;
   els.piano.hidden = !cfg.onScreenKeyboard;
   root.classList.toggle("lesson-active", !!lesson);
-  if (hadLesson !== !!lesson) renderConfig();
   if (lesson) keyboardInput.setOctave(octaveOf(lesson.low));
-  else if (hadLesson) keyboardInput.setOctave(DEFAULT_OCTAVE[cfg.clef]);
-  if (lesson || hadLesson) renderPiano();
+  else if (piece) keyboardInput.setOctave(octaveOf(Math.min(...piece.bars.flat().map((event) => event.midi))));
+  else if (hadLesson || wasPieces) keyboardInput.setOctave(DEFAULT_OCTAVE[cfg.clef]);
+  if (lesson || hadLesson || wasPieces || piece) renderPiano();
   renderMeta();
   root.classList.remove("running");
   renderCounter();
   renderHint();
   if (!test.engine.items.length) {
+    els.staff.replaceChildren();
+    els.piano.hidden = true;
     draw();
     updateLights();
     return;
@@ -1013,6 +1085,12 @@ const rangeTip = (cfg) => `range: leaps up to ${cfg.maxLeap === "any" ? "any siz
 /** Line above the staff: level, clef, key, chords, leaps and ledger lines, each a dropdown that changes the settings. */
 function renderMeta() {
   const { cfg, fifths, minor, harmonic } = test;
+  if (cfg.material === "pieces") {
+    const p = test.piece;
+    els.meta.innerHTML = p ? `<span class="piece-meta"><strong>${p.title}</strong> · ${p.composer}
+      <small>${p.passage} · ${p.difficulty} · ${pieceCredit(p)}</small></span>` : "";
+    return;
+  }
   if (test.lesson) {
     els.lessonOptions.querySelector("span").textContent = test.lesson.lesson.title;
     els.meta.innerHTML = `<span class="lesson-detail">${keyName(fifths)}</span>`;
@@ -1029,9 +1107,9 @@ function renderMeta() {
       tip: rank.ranked ? `ranked: ${rank.level.text}` : rank.level ? `practice: ${rank.reason}` : "practice: custom settings",
       html: `${rank.ranked ? icon("crown") : ""}${levelLabel}`,
     },
-    { pick: "clef", html: clef },
+    cfg.generation === "harmony" ? { pick: "hands", html: handLabel[cfg.clef], tip: "Hands, clef and note balance" } : { pick: "clef", html: clef },
     { pick: "keySignature", html: key },
-    { pick: "chords", html: cfg.generation === "harmony" ? "arrangement" : cfg.chords ? "chords" : "single" },
+    ...(cfg.generation === "harmony" ? [] : [{ pick: "chords", html: cfg.chords ? "chords" : "single" }]),
     { pick: "range", tip: rangeTip(cfg), html: "range" },
   ];
   // Update the buttons in place when they're already there, so an open dropdown keeps its anchor.
@@ -1055,6 +1133,7 @@ function onMetaClick(e) {
   const btn = e.target.closest("[data-pick]");
   if (!btn) return;
   const key = btn.dataset.pick;
+  if (key === "hands") return openHandArrangement(els.handDialog);
   if (key === "level") {
     return openMenu(btn, () => {
       const current = matchingLevel(settings.all())?.id;
@@ -1081,16 +1160,6 @@ function onMetaClick(e) {
     }));
   }
   if (key === "chords") {
-    if (test.cfg.generation === "harmony") {
-      const column = (title, k) => ({ title, items: OPTIONS[k].map((v) => ({
-        label: String(v), active: settings.get(k) === v, run: () => settings.set(k, v),
-      })) });
-      return openMenu(btn, () => [
-        { label: "left hand", sub: [column("pitches", "leftHand"), column("entries", "leftSpacing")] },
-        { label: "right hand", sub: [column("pitches", "rightHand"), column("entries", "rightSpacing")] },
-        { label: "batch", sub: [column("positions", "harmonyBatch")] },
-      ]);
-    }
     // Chord density, style and size are available in a side panel; any pick turns chords on.
     const pick = (k, v) => () => {
       settings.set(k, v);
@@ -1115,14 +1184,14 @@ const EAR_ATTACK_NEXT_MS = 750; // attack mode: pause after a right note before 
 /** @param {import("../input.js").PianoInputEvent} ev */
 function onInput(ev) {
   if (ev.type === "control") {
-    if (ev.name === "pedal" && !showingResults()) playCurrent();
+    if (ev.name === "pedal" && !showingResults() && !practiceDialogOpen()) playCurrent();
     return;
   }
   if (ev.type === "off") {
     piano?.setPressed(ev.midi, false);
     return;
   }
-  if (lessonDialogOpen()) return;
+  if (practiceDialogOpen()) return;
   piano?.setPressed(ev.midi, true);
   if (isPaletteOpen()) return;
   if (showingResults()) return onMenuNote(ev);
@@ -1255,10 +1324,12 @@ function showResults() {
     return;
   }
   const { results, rank, isPb } = summary;
+  debug.logPace(test.engine, results);
   els.area.hidden = true;
   els.piano.hidden = true;
   els.results.hidden = false;
   resultChartObserver = renderResults(els.results, results, { cfg, fifths, minor, harmonic, isPb, rank, note: test.cheated ? "debug run: not saved to stats" : "" });
+  if (test.piece) addPieceResult(els.results, test.piece);
   resultsShownAt = performance.now();
   renderMidiMenu();
 }
@@ -1266,6 +1337,8 @@ function showResults() {
 // ---- results-screen MIDI menu ----
 
 function midiMenuEntries() {
+  if (test?.piece) return MIDI_MENU.filter((entry) => [0, 4, 5].includes(entry.pc));
+  if (!test?.lesson && test?.cfg.generation === "harmony") return MIDI_MENU.filter((entry) => entry.pc !== 2);
   if (!test?.lesson) return MIDI_MENU;
   const entries = [{ pc: 0, name: "C", label: () => "retry lesson", run: () => restart() }];
   const next = lessonAfter(test.lesson.lesson);
@@ -1341,7 +1414,9 @@ function draw() {
       message.className = "test-range-empty";
       message.setAttribute("role", "status");
       // TODO: In Harmony mode, distinguish an empty note pool from playable notes that share no triad (e.g. B3/C4 in C major).
-      message.textContent = "No notes fit this key, clef, and MIDI range. Try another clef, more ledger lines, or turn off fit notes to keyboard.";
+      message.textContent = test.cfg.material === "pieces"
+        ? "No favourites at this difficulty. Choose another difficulty or turn off the heart filter. Save a piece with the heart on its results screen."
+        : "No notes fit this key, clef, and MIDI range. Try another clef, more ledger lines, or turn off fit notes to keyboard.";
       els.staff.style.minHeight = "";
       els.staff.replaceChildren(message);
     }
@@ -1351,5 +1426,7 @@ function draw() {
   if (!els.staff.clientWidth) return;
   const s = settings.all();
   els.staff.style.minHeight = "";
+  // Start the scroll within the viewport even when it resized before the first note.
+  if (test.engine.state === "idle") test.attack.distance = null;
   view = renderAttackStaff(els.staff, test, s, staffSpaceOf(s.noteSize));
 }

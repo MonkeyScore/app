@@ -13,18 +13,21 @@ import * as testPage from "./pages/test.js";
 import * as settingsPage from "./pages/settings.js";
 import * as statsPage from "./pages/stats.js";
 
-export const VERSION = "0.20.1";
+export const VERSION = "0.21.0";
 
-const pages = { test: testPage, settings: settingsPage, stats: statsPage };
-let currentPage = null;
+const pages = { test: testPage, lessons: testPage, pieces: testPage, settings: settingsPage, stats: statsPage };
+let currentPageName = null;
 
 function renderHeader() {
   document.getElementById("top").innerHTML = `
     <a class="logo" href="#" aria-label="monkeyscore">${icon("logo")}<span class="name"><span class="name-full">monkeyscore</span><span class="name-short">ms</span></span></a>
-    <nav class="nav">
-      <a href="#" aria-label="start test">${icon("piano")}</a>
-      <a href="#stats" aria-label="stats">${icon("chart")}</a>
-      <a href="#settings" aria-label="settings">${icon("gear")}</a>
+    <nav class="nav" aria-label="Main navigation">
+      <a href="#" data-nav="test" aria-label="start test"${tipAttr("Test")}>${icon("piano")}</a>
+      <a href="#lessons" data-nav="lessons" aria-label="lessons"${tipAttr("Lessons")}>${icon("book")}</a>
+      <a href="#pieces" data-nav="pieces" aria-label="pieces"${tipAttr("Pieces")}>${icon("lines")}</a>
+      <span class="nav-divider" aria-hidden="true"></span>
+      <a href="#stats" data-nav="stats" aria-label="stats"${tipAttr("Stats")}>${icon("chart")}</a>
+      <a href="#settings" data-nav="settings" aria-label="settings"${tipAttr("Settings")}>${icon("gear")}</a>
       <button class="nav-user" aria-label="user settings"${tipAttr("user settings (coming soon)")}>${icon("user")}</button>
     </nav>`;
 }
@@ -47,16 +50,21 @@ function route() {
   const [name, section] = location.hash.replace(/^#/, "").split("/");
   const pageName = Object.hasOwn(pages, name) ? name : "test";
   const page = pages[pageName];
-  if (page !== currentPage) {
-    currentPage?.unmount();
-    currentPage = page;
+  if (pageName !== currentPageName) {
+    pages[currentPageName]?.unmount();
+    currentPageName = pageName;
+    for (const link of document.querySelectorAll("#top [data-nav]")) {
+      if (link.dataset.nav === pageName) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
     const container = document.getElementById("page");
     container.replaceChildren();
     container.dataset.page = pageName;
-    page.mount(container);
+    if (pageName === "pieces" || pageName === "test") settings.set("material", pageName === "pieces" ? "pieces" : "generated");
+    page.mount(container, { lessons: pageName === "lessons" });
     window.scrollTo(0, 0);
   }
-  if (section) currentPage.scrollToSection?.(section);
+  if (section) page.scrollToSection?.(section);
 }
 
 // Per-presentation settings, then settings from a shared link (before anything reads them).

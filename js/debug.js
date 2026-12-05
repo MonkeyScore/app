@@ -43,6 +43,20 @@ export const debug = {
   toggle() {
     this.set(!enabled);
   },
+  logPace(engine, results) {
+    if (!enabled) return;
+    const elapsedMs = (t) => Number((t - engine.startTime).toFixed(3));
+    const samples = results.series.filter((p) => p.npm != null);
+    const peak = samples.reduce((best, p) => !best || p.npm > best.npm ? p : best, null);
+    console.info("MonkeyScore pace " + JSON.stringify({
+      npm: results.npm, durationMs: results.durationMs, chordWindowMs: engine.opts.chordWindow,
+      openingPresses: engine.presses.slice(0, 8).map((p) => ({ ms: elapsedMs(p.t), midi: p.midi, correct: p.correct })),
+      openingTargets: engine.results.slice(0, 5).map((r) => ({
+        ms: elapsedMs(r.t), notes: engine.items[r.index].notes.length, clean: r.clean, missed: r.missed,
+      })),
+      firstSample: samples[0] ?? null, peakSample: peak,
+    }));
+  },
   subscribe(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);

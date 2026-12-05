@@ -11,10 +11,12 @@ import { clearHistory } from "../history.js";
 import { notify } from "../notify.js";
 import { askNumber } from "../palette.js";
 import { audio } from "../audio.js";
+import { chordToneWeight, chromaticWeight, harmonyTuning } from "../harmony-practice.js";
+import { handLabel, openHandArrangement } from "../hand-arrangement.js";
 
 // Rows are setting keys (described in setting-defs.js) or custom renderers.
 const SECTIONS = [
-  { id: "behavior", title: "behavior", icon: "gear", rows: ["generation", "harmonyBatch", "leftHand", "leftSpacing", "rightHand", "rightSpacing"] },
+  { id: "behavior", title: "behavior", icon: "gear", rows: ["generation", harmonyWeightRow, repetitionRow, handArrangementRow] },
   { id: "input", title: "input", icon: "keyboard", rows: [midiRow, midiRangeRow, "fitRange", "keyLights", "keyLightChannel", "chordWindow", "ignoreOctave", "onScreenKeyboard", "keyLabels", "pianoNoteNames"] },
   { id: "sound", title: "sound", icon: "volume", rows: ["playOnPress", soundOutputRow, "instrument", volumeRow, "errorSound"] },
   // (clef, key, accidentals, leaps, ledger lines and chords are picked above the staff on the test page)
@@ -44,6 +46,7 @@ export function mount(container) {
     <div class="settings-nav">${SECTIONS.map((s) => `<button class="button" data-jump="${s.id}">${s.title}</button>`).join("")}</div>
     <div class="settings-no-match" hidden>no settings match</div>
     ${SECTIONS.map(sectionHtml).join("")}
+    <dialog class="hand-dialog" aria-label="Hands and clef"></dialog>
     <button class="to-top" data-action="to-top" aria-label="back to top"${tipAttr("back to top")}>${icon("arrowUp")}</button>`;
   container.appendChild(root);
   // Back-to-top button: shown once the page has scrolled past the first screen.
@@ -85,6 +88,49 @@ function sectionHtml(section) {
       <button class="section-title" data-collapse="${section.id}">${icon(section.icon)}<span>${section.title}</span>${icon("chevron")}</button>
       <div class="section-body">${body}</div>
     </section>`;
+}
+
+function handArrangementRow() {
+  return `<div class="setting">
+    <div class="setting-title">${icon("chords")}<span>Harmony hands and clef</span></div>
+    <div class="setting-text">Choose how many notes each hand plays together and how the two hands share a passage.</div>
+    <div class="setting-buttons"><button class="button" data-action="hands">${handLabel[settings.get("clef")]}</button></div></div>`;
+}
+
+function tuningSlider(key, label, max) {
+  const value = harmonyTuning[key];
+  return `<label class="setting-slider"><input type="range" min="1" max="${max}" step="0.5" value="${value}" data-harmony-tuning="${key}"
+    aria-label="${label}" aria-valuetext="${value} times" style="--pct:${(value - 1) / (max - 1) * 100}%">
+    <span class="slider-value" aria-hidden="true">${value}×</span></label>`;
+}
+
+function repetitionRow() {
+  return `<div class="setting">
+    <div class="setting-title">${icon("chords")}<span>Harmony repetition</span></div>
+    <div class="setting-text">Give the note or chord this hand played at the same position in the previous batch extra weight.
+      At 1× the bonus is off. After a match, that position skips the bonus for one batch. Reload to restore 2×.</div>
+    ${tuningSlider("repetition", "Harmony repetition", 10)}</div>`;
+}
+
+function harmonyWeightRow() {
+  return `<div class="setting">
+    <div class="setting-title">${icon("chords")}<span>Harmony chord-tone weight</span></div>
+    <div class="setting-text">Favor the batch chord in melodies and voicings. The weights apply in every octave and follow each new chord. Reload to restore 3×.
+      <details><summary>How weights become probabilities</summary>
+      A single note’s weight is multiplied by exp(−0.14 × staff steps moved), and by exp(−1) for a repeated pitch.
+      An opening bass root gets another 3×. On the last position, bass gets exp(−0.35 × scale steps from the next root).
+      Chords multiply their note weights and apply motion to the outer voice. An octave doubling divides the weight by the chord-tone multiplier.
+      Each playable choice’s probability is its weight divided by the sum for all choices. In Chromatic, each eligible chord note also has a 20% chance to try an altered spelling after selection.</details></div>
+    <div class="harmony-weights">
+      ${tuningSlider("weight", "Harmony chord-tone weight", 10)}
+      <table><caption>Base weights · C chord in C major</caption>
+        <thead><tr><th>Note</th><th>Batch opening</th><th>Later</th></tr></thead>
+        <tbody><tr><th>C, E, G</th><td data-weight-opening>${chordToneWeight(true)}×</td><td data-weight-later>${chordToneWeight(false)}×</td></tr>
+        <tr><th>D, F, A, B</th><td>1×</td><td>1×</td></tr>
+        <tr><th>Altered spelling¹</th><td>${chromaticWeight}×</td><td>${chromaticWeight}×</td></tr></tbody></table>
+      <small>¹ Available in Chromatic, e.g. F♯ or B♭.</small>
+    </div>
+  </div>`;
 }
 
 function midiRow() {
@@ -174,7 +220,7 @@ function syncVolumeSlider() {
   const slider = root.querySelector("[data-volume]");
   slider.value = Math.round(v * 20);
   slider.style.setProperty("--pct", `${v * 100}%`);
-  root.querySelector(".slider-value").textContent = `${Math.round(v * 100)}%`;
+  slider.nextElementSibling.textContent = `${Math.round(v * 100)}%`;
 }
 
 /** Sound output, with which MIDI output will be used (or why it can't be). */
@@ -284,6 +330,7 @@ function onClick(e) {
   else if (target.dataset.action === "to-top") window.scrollTo({ top: 0, behavior: "smooth" });
   else if (target.dataset.collapse) target.closest(".settings-section").classList.toggle("collapsed");
   else if (target.dataset.action === "custom-theme") useCustomTheme();
+  else if (target.dataset.action === "hands") openHandArrangement(root.querySelector(".hand-dialog"));
   else if (target.dataset.action === "reset" && confirm("Reset all settings to defaults? This cannot be undone.")) settings.reset();
   else if (target.dataset.action === "clear-history" && confirm("Delete all saved results and personal bests? This cannot be undone.")) {
     clearHistory();
@@ -329,6 +376,19 @@ function filterSettings(query) {
 
 function onInput(e) {
   if (e.target.matches(".settings-search input")) filterSettings(e.target.value);
+  else if (e.target.hasAttribute("data-harmony-tuning")) {
+    const slider = e.target;
+    const weight = slider.valueAsNumber;
+    const key = slider.dataset.harmonyTuning;
+    harmonyTuning[key] = weight;
+    slider.style.setProperty("--pct", `${(weight - slider.min) / (slider.max - slider.min) * 100}%`);
+    slider.setAttribute("aria-valuetext", `${weight} times`);
+    slider.nextElementSibling.textContent = `${weight}×`;
+    if (key === "weight") {
+      root.querySelector("[data-weight-opening]").textContent = `${chordToneWeight(true)}×`;
+      root.querySelector("[data-weight-later]").textContent = `${chordToneWeight(false)}×`;
+    }
+  }
   else if (e.target.dataset.volume !== undefined) settings.set("volume", Number(e.target.value) / 20);
   else if (e.target.matches(".theme-search input")) {
     const q = e.target.value.trim().toLowerCase().replaceAll(" ", "_");
@@ -346,6 +406,7 @@ function onThemeHover(e) {
 let previewTimer = 0;
 
 function refresh(key, value) {
+  if (key === "clef") root.querySelector('[data-action="hands"]').textContent = handLabel[value];
   if (key === "theme" || key === "customTheme") {
     const theme = settings.get("theme");
     for (const btn of root.querySelectorAll(".theme-button")) btn.classList.toggle("active", btn.dataset.theme === theme);

@@ -1,5 +1,5 @@
 // Dropdown menu anchored under an element (e.g. the clef / key words above the staff).
-// items: [{ label, active, run, tip, sub }], with optional dividers and headings, or a function returning
+// items: [{ label, active, run, tip, sub, icon }], with optional dividers and headings, or a function returning
 // them (rebuilt after each pick, so the checkmarks follow). An item with `sub` opens a side panel on hover
 // or click; sub is a list of columns: [{ title, items: [{ label, active, run }] }].
 // Instead of items, { columns } shows such columns in the dropdown itself.
@@ -11,12 +11,13 @@ let open = null; // { anchor, close }
 
 export const isMenuOpen = () => !!open;
 
-const itemHtml = (item, attrs) => {
+const itemHtml = (item, attrs, valueMenu = false) => {
   if (item.divider) return `<div class="dropdown-divider" role="separator"></div>`;
   if (item.heading) return `<div class="dropdown-col-title">${item.heading}</div>`;
-  return `<button class="dropdown-item${item.active ? " active" : ""}${item.sub ? " has-sub" : ""}" role="menuitem" ${attrs}${tipAttr(item.tip, "right")}>${
-    item.active ? icon("check") : `<span class="icon"></span>`
-  }<span>${item.label}</span>${item.sub ? `<span class="sub-arrow">${icon("chevronRight")}</span>` : ""}</button>`;
+  const marker = valueMenu ? "" : item.active ? icon("check") : `<span class="icon"></span>`;
+  const label = item.icon ? icon(item.icon) : `<span>${item.label}</span>`;
+  return `<button class="dropdown-item${item.active ? " active" : ""}${item.sub ? " has-sub" : ""}" role="menuitem" ${attrs}${tipAttr(item.tip, "right")}
+    ${item.icon ? `aria-label="${item.label}"` : ""}>${marker}${label}${item.sub ? `<span class="sub-arrow">${icon("chevronRight")}</span>` : ""}</button>`;
 };
 
 const columnsHtml = (columns) =>
@@ -29,7 +30,28 @@ const columnsHtml = (columns) =>
     )
     .join("");
 
-export function openMenu(anchor, source) {
+// Match the selected label's position to the value in the toolbar, scrolling any rows above the
+// viewport edge out of sight. The user can still scroll to those rows or reach them by keyboard.
+function placeValueMenu(menu, anchor, anchorLabel, selected) {
+  const gutter = 4;
+  const label = anchorLabel.getBoundingClientRect();
+  menu.style.minWidth = `${anchor.offsetWidth}px`;
+  menu.style.fontSize = getComputedStyle(anchor).fontSize;
+  const box = menu.getBoundingClientRect();
+  const value = selected.querySelector("span").getBoundingClientRect();
+  const idealLeft = label.left - (value.left - box.left);
+  const idealTop = label.top - (value.top - box.top);
+  const top = Math.max(gutter, idealTop);
+  const scrollTop = top - idealTop;
+  const height = Math.min(box.height - scrollTop, window.innerHeight - top - gutter);
+  const left = Math.min(idealLeft, document.documentElement.clientWidth - box.width - gutter);
+  menu.style.left = `${window.scrollX + Math.max(gutter, left)}px`;
+  menu.style.top = `${window.scrollY + top}px`;
+  menu.style.maxHeight = `${height}px`;
+  menu.scrollTop = scrollTop;
+}
+
+export function openMenu(anchor, source, { keyboard = false, alignValue = null } = {}) {
   const wasForThis = open?.anchor === anchor;
   closeMenu();
   if (wasForThis) return; // clicking the same word again just closes it
@@ -38,26 +60,30 @@ export function openMenu(anchor, source) {
   const build = typeof source === "function" ? source : () => source;
   let items = build();
   const el = document.createElement("div");
-  el.className = "dropdown";
+  el.className = alignValue ? "dropdown dropdown-values" : "dropdown";
   el.setAttribute("role", "menu");
   const renderItems = () => {
     el.classList.toggle("dropdown-panel", !!items.columns);
-    el.innerHTML = items.columns ? columnsHtml(items.columns) : items.map((item, i) => itemHtml(item, `data-i="${i}"`)).join("");
+    el.innerHTML = items.columns ? columnsHtml(items.columns) : items.map((item, i) => itemHtml(item, `data-i="${i}"`, !!alignValue)).join("");
   };
   renderItems();
   document.body.appendChild(el);
 
-  const box = anchor.getBoundingClientRect();
-  const left = Math.min(window.scrollX + box.left, window.scrollX + document.documentElement.clientWidth - el.offsetWidth - 8);
-  const below = window.innerHeight - box.bottom - 14;
-  const above = box.top - 14;
-  const opensAbove = el.offsetHeight > below && above > below;
-  const available = Math.max(36, opensAbove ? above : below);
-  el.style.maxHeight = items.columns ? `${available}px` : `min(20rem, ${available}px)`;
-  el.style.left = `${Math.max(8, left)}px`;
-  el.style.top = `${window.scrollY + (opensAbove ? box.top - el.offsetHeight - 6 : box.bottom + 6)}px`;
   const active = el.querySelector(".active");
-  if (active && el.scrollHeight > el.clientHeight) el.scrollTop = Math.max(0, active.offsetTop + active.offsetHeight - el.clientHeight);
+  if (alignValue && active) {
+    placeValueMenu(el, anchor, alignValue, active);
+  } else {
+    const box = anchor.getBoundingClientRect();
+    const left = Math.min(window.scrollX + box.left, window.scrollX + document.documentElement.clientWidth - el.offsetWidth - 8);
+    const below = window.innerHeight - box.bottom - 14;
+    const above = box.top - 14;
+    const opensAbove = el.offsetHeight > below && above > below;
+    const available = Math.max(36, opensAbove ? above : below);
+    el.style.maxHeight = items.columns ? `${available}px` : `min(20rem, ${available}px)`;
+    el.style.left = `${Math.max(8, left)}px`;
+    el.style.top = `${window.scrollY + (opensAbove ? box.top - el.offsetHeight - 6 : box.bottom + 6)}px`;
+    if (active && el.scrollHeight > el.clientHeight) el.scrollTop = Math.max(0, active.offsetTop + active.offsetHeight - el.clientHeight);
+  }
 
   // Side panel for an item with sub-columns.
   let panel = null;
@@ -122,11 +148,30 @@ export function openMenu(anchor, source) {
   });
 
   const onKey = (e) => {
-    if (e.key !== "Escape") return;
-    e.stopImmediatePropagation(); // don't also open the command palette
+    if (e.key === "Escape") {
+      e.stopImmediatePropagation(); // don't also open the command palette
+      e.preventDefault();
+      if (panel) closePanel();
+      else {
+        closeMenu();
+        if (keyboard) anchor.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (!keyboard || !el.contains(e.target)) return;
+    if (e.key === "Tab") {
+      closeMenu();
+      anchor.focus({ preventScroll: true });
+      return;
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+    e.stopImmediatePropagation();
     e.preventDefault();
-    if (panel) closePanel();
-    else closeMenu();
+    const buttons = [...el.querySelectorAll('[role="menuitem"]')];
+    const index = buttons.indexOf(document.activeElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 :
+      (index + (e.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
   };
   const onDown = (e) => {
     if (el.contains(e.target) || panel?.contains(e.target) || anchor.contains(e.target)) return;
@@ -147,8 +192,11 @@ export function openMenu(anchor, source) {
       window.removeEventListener("resize", closeMenu);
       panel?.remove();
       el.remove();
+      if (anchor.hasAttribute("aria-expanded")) anchor.setAttribute("aria-expanded", "false");
     },
   };
+  if (anchor.hasAttribute("aria-expanded")) anchor.setAttribute("aria-expanded", "true");
+  if (keyboard) (active ?? el.querySelector('[role="menuitem"]'))?.focus({ preventScroll: true });
 }
 
 export function closeMenu() {

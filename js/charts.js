@@ -39,34 +39,39 @@ function yAxis({ pad, width, yMin = 0, yMax, y, unit = "", steps = 4 }) {
 
 /**
  * Points with optional lines, used for test history and speed over time.
- * xLabels can place custom labels by point index. mark can replace the ordinary dots.
+ * By default x is the point index. Timelines supply sorted point.x values and an xMax.
+ * Custom xLabels use the same coordinate system. mark can replace the ordinary dots.
  */
 export function pointsChart(el, {
-  points, lines = [], height = 220, yMax, yMin = 0, unit = "", xLabels, mark,
+  points, lines = [], height = 220, yMax, yMin = 0, unit = "", xLabels, xMax, mark,
   pad = { left: 44, right: 10, top: 10, bottom: 22 }, ySteps = 4, ariaLabel, hoverRadius = 5,
 }) {
   const width = el.clientWidth || 600;
   const w = width - pad.left - pad.right;
   const h = height - pad.top - pad.bottom;
   const n = points.length;
-  const top = yMax ?? niceMax(Math.max(...points.map((p) => p.y), ...lines.flatMap((l) => l.values.filter((v) => v != null))));
-  const x = (i) => pad.left + (n <= 1 ? w / 2 : (i / (n - 1)) * w);
+  const maxValue = (max, value) => Math.max(max, value ?? 0);
+  const top = yMax ?? niceMax(lines.reduce((max, line) => line.values.reduce(maxValue, max),
+    points.reduce((max, point) => maxValue(max, point.y), 0)));
+  const domain = xMax ?? n - 1;
+  const x = (value) => pad.left + (domain > 0 ? value / domain * w : xMax == null ? w / 2 : 0);
+  const pointX = (i) => x(points[i].x ?? i);
   const y = (v) => pad.top + h - ((v - yMin) / (top - yMin)) * h;
   const path = (values) => {
     let d = "";
-    values.forEach((v, i) => v != null && (d += `${d ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`));
+    values.forEach((v, i) => v != null && (d += `${d ? "L" : "M"}${pointX(i).toFixed(1)} ${y(v).toFixed(1)}`));
     return d;
   };
   const step = Math.max(1, Math.ceil(n / 8));
   const labels = xLabels ?? points.flatMap((_, i) => i % step === 0 || i === n - 1 ? [[i, i + 1]] : []);
   const paths = lines.map((l) => `<path class="series ${l.cls}" d="${path(l.values)}"/>`).join("");
   const marks = points.map((p, i) => mark
-    ? mark(p, x(i), y(p.y))
-    : `<circle class="point" cx="${x(i).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="${n > 300 ? 2 : 3}"/>`).join("");
+    ? mark(p, pointX(i), y(p.y ?? 0))
+    : `<circle class="point" cx="${pointX(i).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="${n > 300 ? 2 : 3}"/>`).join("");
   el.innerHTML = `
     <svg width="${width}" height="${height}"${ariaLabel ? ` role="img" aria-label="${esc(ariaLabel)}"` : ""}>
       ${yAxis({ pad, width, yMin, yMax: top, y, unit, steps: ySteps })}
-      ${labels.map(([i, label]) => `<text class="axis" x="${x(i)}" y="${height - 4}" text-anchor="middle">${esc(label)}</text>`).join("")}
+      ${labels.map(([v, label]) => `<text class="axis" x="${x(v)}" y="${height - 4}" text-anchor="${xMax > 0 && v === xMax ? "end" : "middle"}">${esc(label)}</text>`).join("")}
       ${mark ? paths + marks : marks + paths}
       <g class="hover" style="display:none"><line class="crosshair" y1="${pad.top}" y2="${pad.top + h}"/><circle class="dot main" r="${hoverRadius}"/></g>
       <rect class="hit" x="${pad.left}" y="0" width="${w}" height="${height}" fill="transparent"/>
@@ -75,14 +80,24 @@ export function pointsChart(el, {
   const hover = svg.querySelector(".hover");
   const tip = tooltipFor(el);
   svg.querySelector(".hit").addEventListener("mousemove", (e) => {
+    if (!n) return;
     const box = svg.getBoundingClientRect();
-    const i = n <= 1 ? 0 : Math.max(0, Math.min(n - 1, Math.round(((e.clientX - box.left - pad.left) / w) * (n - 1))));
+    const cursor = e.clientX - box.left;
+    let lo = 0, hi = n - 1;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (pointX(mid) < cursor) lo = mid + 1;
+      else hi = mid;
+    }
+    const i = lo > 0 && cursor - pointX(lo - 1) < pointX(lo) - cursor ? lo - 1 : lo;
     hover.style.display = "";
-    hover.querySelector(".crosshair").setAttribute("x1", x(i));
-    hover.querySelector(".crosshair").setAttribute("x2", x(i));
-    hover.querySelector(".dot").setAttribute("cx", x(i));
-    hover.querySelector(".dot").setAttribute("cy", y(points[i].y));
-    tip.show(points[i].tip, x(i), width);
+    hover.querySelector(".crosshair").setAttribute("x1", pointX(i));
+    hover.querySelector(".crosshair").setAttribute("x2", pointX(i));
+    const dot = hover.querySelector(".dot");
+    dot.style.display = points[i].y == null ? "none" : "";
+    dot.setAttribute("cx", pointX(i));
+    dot.setAttribute("cy", y(points[i].y ?? 0));
+    tip.show(points[i].tip, pointX(i), width);
   });
   svg.querySelector(".hit").addEventListener("mouseleave", () => {
     hover.style.display = "none";

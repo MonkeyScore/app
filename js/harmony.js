@@ -22,7 +22,7 @@ export function scaleTriads(options, pool) {
   const tonic = pool[0].d - pool[0].degree;
   const scale = Array.from({ length: 7 }, (_, degree) => {
     const pitch = pitchFromDiatonic(tonic + degree);
-    pitch.alter = keyAlter(options.fifths, pitch.step) + Number(options.harmonic && degree === 6);
+    pitch.alter = keyAlter(options.fifths, pitch.step) + Number(!!options.harmonic && degree === 6);
     return pitch;
   });
   return scale.map((root, degree) => {

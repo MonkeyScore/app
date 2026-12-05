@@ -1,6 +1,6 @@
 // Stats page, modeled on MonkeyType's account page: summary, personal bests, activity heatmap,
 // then filtered charts, averages, weakest notes and the full results list. All data is local.
-import { settings } from "../settings.js";
+import { MODE_LABELS, settings } from "../settings.js";
 import { keyName, pitchName, pitchFromMidi } from "../music.js";
 import { icon } from "../icons.js";
 import { tipAttr } from "../tooltip.js";
@@ -8,12 +8,13 @@ import { renderMissPiano } from "../piano.js";
 import { barChart, heatmap, pointsChart } from "../charts.js";
 import { loadPbs, loadResults, loadStats, notationKey, personalBestKey } from "../history.js";
 import { LEVELS, RANKED_LENGTHS } from "../levels.js";
+import { PIECES } from "../pieces.js";
 
 const RANGES = { day: 1, week: 7, month: 30, "3 months": 90, "all time": Infinity };
 const PAGE = 10;
 
 // Filters and toggles last for the session (not saved).
-const view = { scope: "all", range: "all time", mode: "all", avg10: true, avg100: true, rows: PAGE };
+const view = { scope: "all", range: "all time", mode: "all", material: "all", avg10: true, avg100: true, rows: PAGE };
 let root = null;
 
 // ---- formatting ----
@@ -31,9 +32,15 @@ const formatDuration = (ms) => {
 };
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const round = (v) => Math.round(v);
-const modeLabel = (r) => `${r.mode}${r.value != null ? ` ${r.value}` : ""}`;
+const resultMode = (r) => r.mode === "pieces" ? "notes" : r.mode;
+const resultMaterial = (r) => r.material ?? (r.pieceId || r.mode === "pieces" ? "pieces" : "generated");
+const modeLabel = (r) => {
+  const mode = resultMode(r);
+  const name = MODE_LABELS[mode] ?? mode;
+  return r.value == null ? name : `${name} ${r.value}`;
+};
 const info = (r) =>
-  [r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", ["harmony", "melodic"].includes(r.generation) && r.generation, r.accidentals === "chromatic" && "chromatic", r.memory && "memory", r.ear && "ear", r.flash && `flash ${r.memoryBatch} · ${r.flashDuration / 1000}s`]
+  [PIECES.find((piece) => piece.id === r.pieceId)?.title, r.clef === "grand" ? "grand staff" : r.clef, r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : null, r.chords && "chords", ["harmony", "melodic"].includes(r.generation) && r.generation, r.accidentals === "chromatic" && "chromatic", r.memory && "memory", r.ear && "ear", r.flash && `flash ${r.memoryBatch} · ${r.flashDuration / 1000}s`]
     .filter(Boolean)
     .join(" · ");
 
@@ -60,7 +67,8 @@ function filtered(results) {
   const since = Date.now() - RANGES[view.range] * 86400000;
   const current = notationKey(settings.all());
   return results.filter(
-    (r) => r.date >= since && (view.mode === "all" || r.mode === view.mode) && (view.scope === "all" || r.notation === current),
+    (r) => r.date >= since && (view.mode === "all" || resultMode(r) === view.mode) &&
+      (view.material === "all" || resultMaterial(r) === view.material) && (view.scope === "all" || r.notation === current),
   );
 }
 
@@ -137,13 +145,13 @@ function filtersHtml() {
     `<div class="filter-group">${options
       .map(([v, label]) => `<button class="button${view[key] === v ? " active" : ""}" data-filter="${key}" data-value="${v}">${label}</button>`)
       .join("")}</div>`;
-  const same = (values) => values.map((v) => [v, v]);
   return `
     <div class="stats-filters">
       <div class="filters-title">${icon("filter")}<span>filters</span></div>
       ${group("scope", [["all", "all settings"], ["current", "current settings"]])}
       ${group("range", Object.keys(RANGES).map((v) => [v, v === "day" || v === "week" || v === "month" ? `last ${v}` : v === "3 months" ? "last 3 months" : v]))}
-      ${group("mode", same(["all", "notes", "time", "attack", "zen"]).map(([v, l]) => [v, v === "all" ? "all modes" : l]))}
+      ${group("material", [["all", "all material"], ["generated", "generated"], ["pieces", "pieces"]])}
+      ${group("mode", [["all", "all formats"], ...Object.entries(MODE_LABELS)])}
     </div>`;
 }
 
@@ -326,11 +334,11 @@ function onClick(e) {
 
 function exportCsv() {
   const rows = filtered(loadResults());
-  const header = ["date", "mode", "length", "npm", "acc", "consistency", "seconds", "notes", "score", "clef", "key", "accidentals", "chords", "memory", "ear", "flash", "flash_batch", "flash_preview_ms", "generation"];
+  const header = ["date", "mode", "length", "npm", "acc", "consistency", "seconds", "notes", "score", "clef", "key", "accidentals", "chords", "memory", "ear", "flash", "flash_batch", "flash_preview_ms", "generation", "piece", "material"];
   const csv = [header.join(",")]
     .concat(
       rows.map((r) =>
-        [new Date(r.date).toISOString(), r.mode, r.value ?? "", r.npm, r.acc, r.consistency ?? "", r.seconds ?? "", r.notes ?? "", r.score ?? "", r.clef ?? "", r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : "", r.accidentals ?? "", !!r.chords, !!r.memory, !!r.ear, !!r.flash, r.flash ? r.memoryBatch : "", r.flashDuration ?? "", r.generation ?? "random"]
+        [new Date(r.date).toISOString(), resultMode(r), r.value ?? "", r.npm, r.acc, r.consistency ?? "", r.seconds ?? "", r.notes ?? "", r.score ?? "", r.clef ?? "", r.fifths != null ? keyName(r.fifths, r.minor, r.harmonic) : "", r.accidentals ?? "", !!r.chords, !!r.memory, !!r.ear, !!r.flash, r.flash ? r.memoryBatch : "", r.flashDuration ?? "", resultMaterial(r) === "pieces" ? "" : r.generation ?? "random", r.pieceId ?? "", resultMaterial(r)]
           .map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : v))
           .join(","),
       ),

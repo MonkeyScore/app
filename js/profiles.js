@@ -1,12 +1,9 @@
-// Separate test settings per presentation (default / memory / ear), since each is a different kind of
-// difficulty: switching presentation saves the current settings to the one you leave and brings back
-// the ones you last used in the other. A presentation used for the first time starts from the current ones.
-import { MODE_VALUE_KEYS, NOTATION_KEYS, PRESENTATION_KEYS, settings } from "./settings.js";
+// Each presentation remembers its generated notation. Material, format and length are shared.
+import { NOTATION_KEYS, PRESENTATION_KEYS, settings } from "./settings.js";
 
 const STORAGE_KEY = "monkeyscore.profiles";
 
-/** Settings kept per presentation: what you play (mode, length) and how hard it reads (notation). */
-export const PROFILE_KEYS = ["mode", ...Object.values(MODE_VALUE_KEYS), ...NOTATION_KEYS];
+export const PROFILE_KEYS = [...NOTATION_KEYS, "handBalance"];
 
 export const presentationOf = (s) => (s.ear ? "ear" : s.memory ? "memory" : "default");
 

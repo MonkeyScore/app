@@ -54,6 +54,7 @@ export function initTooltips() {
   document.addEventListener("focusout", hide);
   document.addEventListener("pointerdown", hide, true);
   window.addEventListener("scroll", hide, true);
+  window.addEventListener("resize", hide);
 }
 
 /** data-tip attribute (escaped) for an element's markup; side "right" places it beside the element. */

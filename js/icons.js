@@ -39,6 +39,7 @@ const ICONS = {
     stroked(`<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>`),
   key: () => stroked(`<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14.5 8.5l2 2"/>`),
   lines: () => stroked(`<path d="M3 5h18M3 9.5h18M3 14h18M3 18.5h18"/>`),
+  book: () => stroked(`<path d="M12 6c-2-2-5-2.5-9-2v14c4-.5 7 0 9 2 2-2 5-2.5 9-2V4c-4-.5-7 0-9 2zm0 0v14"/>`),
   size: () => stroked(`<path d="m3 20 5-14 5 14M5 15h6M15 20l3-8 3 8M16 17.5h4"/>`),
   caret: () => stroked(`<path d="M12 4v16M9 4h6M9 20h6"/>`),
   wave: () => stroked(`<path d="M2 14c2.5-5 5-5 7 0s4.5 5 7 0 4-4 6-2"/>`),

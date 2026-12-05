@@ -1,4 +1,4 @@
-import { fitStaffSpace, lineCapacity, renderStaff } from "./staff.js";
+import { fitStaffSpace, lineCapacity, renderStaff, staffSlots } from "./staff.js";
 import { applyGroupVisibility, dividerEvery, groupSize } from "./test-groups.js";
 
 export const LINE_END_MS = 320;
@@ -26,7 +26,7 @@ export function createPagedStaff(container, test, getLayout) {
     const { engine, genOpts, cfg } = test;
     let staffSpace = preferredSpace;
     const width = container.clientWidth;
-    const layout = { ...genOpts, chordNames: cfg.generation === "harmony" && s.chordNames, noteNames: !test.lesson && s.noteNames };
+    const layout = { ...genOpts, meter: test.piece?.meter, chordNames: cfg.generation === "harmony" && s.chordNames, noteNames: !test.lesson && s.noteNames };
     let capacity = cfg.flash ? cfg.memoryBatch : lineCapacity(width / staffSpace, layout);
     // Groups (memory batch, ear group) stay on one line when they fit, so a rewind to a group's start
     // doesn't go back a line.
@@ -58,7 +58,9 @@ export function createPagedStaff(container, test, getLayout) {
       holder.className = "staff-row";
       container.appendChild(holder);
       const items = engine.items.slice(a, b);
-      const handle = renderStaff(holder, { ...layout, items, indexOffset: a, barEvery: dividerEvery(s, cfg), width, staffSpace, caretStyle: s.caretStyle, smoothCaret: s.smoothCaret, fixedCaret: cfg.flash });
+      const meter = a === 0 ? layout.meter : null;
+      const rowSpace = test.piece ? fitStaffSpace(width, staffSpace, items.reduce((n, item) => n + staffSlots(item), 0), { ...layout, meter }) : staffSpace;
+      const handle = renderStaff(holder, { ...layout, meter, items, indexOffset: a, barEvery: dividerEvery(s, cfg), width, staffSpace: rowSpace, caretStyle: s.caretStyle, smoothCaret: s.smoothCaret, fixedCaret: cfg.flash });
       handle.svg.classList.toggle("flash-answer", cfg.flash && !test.flashPreview);
       handle.svg.classList.toggle("flash-faded", FLASH_FADED.includes(test.flashPause));
       items.forEach((_, k) => handle.setState(k, engine.states[a + k]));

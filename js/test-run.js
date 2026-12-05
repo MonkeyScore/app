@@ -4,15 +4,16 @@ import { bestKey, configKey, loadPbs, loadResults, recordPlayTime, recordTestSta
 import { createLessonRun, LESSON_LENGTH, loadLessonProgress, saveLessonProgress } from "./lessons.js";
 import { generationFor, rankStatus } from "./levels.js";
 import { midiRange } from "./midi-range.js";
-import { generateItems, resolveKey } from "./music.js";
+import { generateItems, keyAlter, resolveKey } from "./music.js";
 import { createHarmonyPractice } from "./harmony-practice.js";
 import { createMelodicStream } from "./melody.js";
+import { pieceItems, randomPiece } from "./pieces.js";
 import { computeResults } from "./results.js";
 import { isFlash } from "./settings.js";
 import { groupSize, wholeGroups } from "./test-groups.js";
 
 /** @typedef {import("./settings.js").Settings} Settings */
-/** @typedef {Settings & { flash: boolean }} RunConfig */
+/** @typedef {Settings & { flash: boolean, pieceId?: string }} RunConfig */
 /** @typedef {"advance" | "fade-out" | "return" | "enter" | "retry"} FlashPhase */
 /** @typedef {{ phase: "spring", start: number, from: number, to: number } | { phase: "ramp", start: number }} AttackRecovery */
 /**
@@ -27,7 +28,7 @@ import { groupSize, wholeGroups } from "./test-groups.js";
 /**
  * @typedef {{ cfg: RunConfig, fifths: number, minor: boolean, harmonic: boolean,
  *   genOpts: import("./music.js").GenerationOptions, engine: TestEngine<import("./music.js").PracticeItem>,
- *   attack: AttackState | null, lesson: ReturnType<typeof createLessonRun> | null,
+ *   attack: AttackState | null, lesson: ReturnType<typeof createLessonRun> | null, piece: import("./pieces.js").Piece | null,
  *   timers: ReturnType<typeof runTimers>, earSequence: ReturnType<typeof runTimers>,
  *   pace: number | null, revealed: Set<number>, wrongs: Map<number, number>, lastFound: number,
  *   cheated?: boolean, hinted?: boolean, lightIndex?: number, flashPause?: FlashPhase | null,
@@ -105,20 +106,31 @@ function runTimers() {
 /**
  * @param {Settings} config
  * @param {import("./lessons.js").LessonDefinition | null} [lessonDefinition]
+ * @param {import("./pieces.js").Piece | null} [selectedPiece]
  * @returns {TestRun}
  */
-export function createTestRun(config, lessonDefinition) {
+export function createTestRun(config, lessonDefinition, selectedPiece) {
   const cfg = { ...config, flash: false };
   const lesson = lessonDefinition
     ? createLessonRun(lessonDefinition, loadLessonProgress()[lessonDefinition.id]?.attempts, Math.random, cfg.generation)
     : null;
+  const piecesMode = !lesson && cfg.material === "pieces";
+  const piece = piecesMode ? (selectedPiece === undefined ? randomPiece(cfg, null) : selectedPiece) : null;
   if (lesson) Object.assign(cfg, lesson.cfg, {
-    mode: "notes", notesCount: LESSON_LENGTH, memory: false, ear: false, ignoreOctave: "off", fitRange: false,
+    material: "generated", mode: "notes", notesCount: LESSON_LENGTH, memory: false, ear: false, ignoreOctave: "off", fitRange: false,
     keyLights: "off", paceCaret: "off",
+  });
+  else if (piecesMode) Object.assign(cfg, {
+    mode: "notes", pieceId: piece?.id, clef: piece?.staff ?? "treble", keySignature: piece?.key ?? 0,
+    generation: "random", chords: false, ledgerLines: 2,
   });
   else cfg.generation = generationFor(cfg);
   cfg.flash = isFlash(cfg);
   const { fifths, minor, harmonic } = resolveKey(cfg.keySignature);
+  const scoreItems = piecesMode ? (piece ? pieceItems(piece) : []) : null;
+  if (scoreItems) {
+    cfg.accidentals = scoreItems.some(({ notes: [p] }) => p.alter !== keyAlter(fifths, p.step)) ? "chromatic" : "diatonic";
+  }
   const range = cfg.fitRange && midiRange.isKnown() ? midiRange.get() : null;
   /** @type {import("./music.js").GenerationOptions} */
   const genOpts = {
@@ -143,12 +155,13 @@ export function createTestRun(config, lessonDefinition) {
   /** @param {number} count */
   const generate = (count) => melodic || harmony ? stream?.take(count) ?? [] : generateItems(count, genOpts);
   const engine = new TestEngine({
-    items: lesson?.items ?? generate(cfg.mode === "notes" ? length : 100),
+    items: scoreItems ?? lesson?.items ?? generate(cfg.mode === "notes" ? length : 100),
     mode: cfg.mode,
     chordWindow: cfg.chordWindow,
     ignoreOctave: cfg.ignoreOctave,
+    finishOnLastItem: piecesMode || cfg.mode === "notes",
     isOutsideMidiRange: lesson ? null : (midi) => midiRange.isOutside(midi),
-    generateMore: cfg.mode === "notes" || ((melodic || harmony) && !stream) ? null : generate,
+    generateMore: piecesMode || cfg.mode === "notes" || ((melodic || harmony) && !stream) ? null : generate,
   });
   const attack = cfg.mode === "attack"
     ? { lives: ATTACK_LIVES, startNpm: cfg.attackSpeed, npm: cfg.attackSpeed, peak: cfg.attackSpeed, distance: null, last: 0 }
@@ -160,7 +173,7 @@ export function createTestRun(config, lessonDefinition) {
   let disposed = false;
   /** @type {TestRun} */
   const run = {
-    cfg, fifths, minor, harmonic, genOpts, engine, attack, lesson, timers, earSequence,
+    cfg, fifths, minor, harmonic, genOpts, engine, attack, lesson, piece, timers, earSequence,
     pace: paceFor(cfg), revealed: new Set(), wrongs: new Map(), lastFound: 0,
     stopTimers() {
       timers.clear();
@@ -195,7 +208,7 @@ function completeRun(run) {
     const clean = engine.results.filter((result) => result.clean).length;
     return { clean, saved: cheated ? null : saveLessonProgress(lesson.lesson, clean) };
   }
-  const results = computeResults(engine, cfg, { peakNpm: attack?.peak });
+  const results = computeResults(engine, { peakNpm: attack?.peak });
   const rank = rankStatus(cfg, { hints: hintsUsed(run) });
   let isPb = false;
   if (!cheated) {
@@ -208,6 +221,7 @@ function completeRun(run) {
       seconds: results.seconds,
       notes: results.score,
       fifths, minor, harmonic,
+      ...(run.piece && { pieceId: run.piece.id }),
       ...(attack && { score: results.score, peakNpm: results.peakNpm }),
       pitches: results.pitches.map((p) => [p.midi, p.attempts, p.misses]),
     }, cfg, rank));

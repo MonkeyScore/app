@@ -1,6 +1,7 @@
 // Labels and descriptions for every setting, shared by the settings page and the command palette.
 // Allowed values live in settings.js (OPTIONS).
 import { keySpecLabel } from "./music.js";
+import { MODE_LABELS } from "./settings.js";
 
 const onOff = { false: "off", true: "on" };
 
@@ -9,19 +10,15 @@ export const DEFS = {
   generation: {
     title: "note generation",
     icon: "note",
-    text: "Harmony assigns each batch a chord in the selected key. Choose grand staff in custom practice to play both hands.",
+    text: "Harmony favors the current batch’s chord tones in melodies and voicings. Ranked presets use Random.",
     labels: { random: "random", harmony: "harmony", melodic: "melodic" },
   },
   harmonyBatch: { title: "notes per harmony batch", icon: "note", text: "Reading positions per chord in Harmony practice. Ear and memory use their own batch sizes." },
-  leftHand: { title: "left-hand pitches", icon: "chords", text: "Bass notes, chord voicings, or a mix in Harmony practice." },
-  rightHand: { title: "right-hand pitches", icon: "chords", text: "Treble notes, chord voicings, or a mix in Harmony practice." },
-  leftSpacing: { title: "left-hand entries", icon: "note", text: "Enter every 1, 2 or 4 positions. Pattern plays on the first and fourth of four." },
-  rightSpacing: { title: "right-hand entries", icon: "note", text: "Enter every 1, 2 or 4 positions. Pattern plays on the first three of four." },
   chordNames: { title: "chord names", icon: "font", text: "Show the underlying harmony above each batch.", labels: onOff },
   // test bar
-  mode: { title: "mode", icon: "note", text: "Kind of test." },
-  notesCount: { title: "notes count", icon: "note", text: "Notes per test in notes mode." },
-  timeLimit: { title: "time limit", icon: "clock", text: "Seconds per test in time mode.", labels: { 15: "15s", 30: "30s", 60: "60s", 120: "120s" } },
+  mode: { title: "format", icon: "note", text: "What ends the test.", labels: MODE_LABELS },
+  notesCount: { title: "notes count", icon: "note", text: "Notes per test with Generated and Complete." },
+  timeLimit: { title: "time limit", icon: "clock", text: "Time limit for a Timed test.", labels: { 15: "15s", 30: "30s", 60: "60s", 120: "120s" } },
   attackSpeed: { title: "attack speed", icon: "bolt", text: "Starting speed in attack mode (notes per minute).", labels: { 20: "20 npm", 30: "30 npm", 45: "45 npm", 60: "60 npm" } },
   chords: { title: "chords", icon: "chords", text: "Play chords instead of single notes.", labels: onOff },
   memory: { title: "memory", icon: "eyeOff", text: "Play batches of notes from memory.", labels: onOff },
@@ -93,7 +90,7 @@ export const DEFS = {
   // appearance
   noteSize: { title: "note size", icon: "size", text: "Size of the staff and notes." },
   staffLines: { title: "staff lines", icon: "lines", text: "How many lines of notes to show at once, so you can read ahead." },
-  barLines: { title: "divider lines", icon: "lines", text: "Thin lines that split the notes into groups, to help you keep your place: every 4 notes, or between the groups in memory and ear mode.", labels: { 0: "off", 4: "on" } },
+  barLines: { title: "divider lines", icon: "lines", text: "Group generated notes with thin divider lines. Pieces use their written barlines.", labels: { 0: "off", 4: "on" } },
   caretStyle: { title: "caret style", icon: "caret", text: "Shape of the marker on the note to play next.", labels: { line: "|", block: "▮", outline: "▯", underline: "_" } },
   paceCaret: {
     title: "pace caret",

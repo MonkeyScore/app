@@ -1,6 +1,6 @@
 // Command palette (Esc or Ctrl/Cmd+Shift+P): search every setting and action, MonkeyType-style.
 // Settings open a submenu of their values; themes preview as you move through them.
-import { OPTIONS, pickColors, settings, testModes } from "./settings.js";
+import { ATTACK_FLASH_REASON, OPTIONS, formatUnavailable, isFlash, pickColors, settings } from "./settings.js";
 import { DEFS, valueLabel } from "./setting-defs.js";
 import { applyTheme, themeColors, themeLabel, themeNames } from "./theme.js";
 import { icon } from "./icons.js";
@@ -21,11 +21,11 @@ export const isPaletteOpen = () => !!overlay;
 
 function rootMenu() {
   const settingItems = Object.keys(DEFS)
-    .filter((key) => OPTIONS[key] && (key !== "memoryFlash" || settings.get("memory")))
+    .filter((key) => OPTIONS[key] && !(settings.get("material") === "pieces" && ["mode", "notesCount", "timeLimit", "attackSpeed"].includes(key)) && (key !== "memoryFlash" || settings.get("memory")))
     .map((key) => ({
       label: `${DEFS[key].title}...`,
       icon: DEFS[key].icon,
-      hint: valueLabel(key, settings.get(key)),
+      hint: valueLabel(key, key === "memoryFlash" ? isFlash(settings.all()) : settings.get(key)),
       sub: () => optionsMenu(key),
     }));
   return {
@@ -34,6 +34,8 @@ function rootMenu() {
       { label: "restart test", icon: "restart", run: restartTest },
       { label: "go to settings", icon: "gear", run: () => (location.hash = "#settings") },
       { label: "go to stats", icon: "chart", run: () => (location.hash = "#stats") },
+      { label: "go to pieces", icon: "lines", run: () => (location.hash = "#pieces") },
+      { label: "go to lessons", icon: "book", run: () => (location.hash = "#lessons") },
       { label: "go to test", icon: "piano", run: () => (location.hash = "") },
       { label: "theme...", icon: "palette", hint: themeLabel(settings.get("theme")), sub: themeMenu },
       { label: "share settings", icon: "share", run: () => setTimeout(openShare) },
@@ -44,11 +46,14 @@ function rootMenu() {
 }
 
 function optionsMenu(key) {
-  const current = settings.get(key);
-  const enabled = key === "mode" ? testModes(settings.all()) : OPTIONS[key];
+  const s = settings.all();
+  const current = key === "memoryFlash" ? isFlash(s) : s[key];
   return {
     title: DEFS[key].title,
-    items: OPTIONS[key].map((v) => ({ label: valueLabel(key, v), active: v === current, disabled: !enabled.includes(v), run: () => settings.set(key, v) })),
+    items: OPTIONS[key].map((v) => {
+      const reason = key === "mode" ? formatUnavailable(v, s) : key === "memoryFlash" && v && s.mode === "attack" && s.material !== "pieces" ? ATTACK_FLASH_REASON : "";
+      return { label: valueLabel(key, v), active: v === current, hint: reason, disabled: !!reason, run: () => settings.set(key, v) };
+    }),
   };
 }
 

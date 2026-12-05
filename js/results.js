@@ -2,29 +2,57 @@
 import { keyName, pitchName } from "./music.js";
 import { renderMissPiano } from "./piano.js";
 import { pointsChart } from "./charts.js";
-import { modeValue } from "./settings.js";
+import { MODE_LABELS, modeValue } from "./settings.js";
 import { icon } from "./icons.js";
 
 // MonkeyType-style consistency: maps the coefficient of variation to 0..100.
 const kogasa = (cv) => 100 * (1 - Math.tanh(cv + cv ** 3 / 3 + cv ** 5 / 5));
 
+const PACE_INTERVALS = 4;
+
+function paceSeries(start, paceStart, timed, presses) {
+  // Keep simultaneous events at one x coordinate, including multiple wrong keys.
+  const events = new Map();
+  function eventAt(t) {
+    if (!events.has(t)) events.set(t, { second: (t - start) / 1000, npm: null, errors: 0 });
+    return events.get(t);
+  }
+  let previous = paceStart;
+  const intervals = [];
+  for (let i = 0; i < timed.length;) {
+    const t = timed[i].t;
+    const first = i++;
+    while (i < timed.length && timed[i].t === t) i++;
+    intervals.push({ start: previous, count: i - first });
+    if (intervals.length > PACE_INTERVALS) intervals.shift();
+    const elapsed = t - intervals[0].start;
+    if (elapsed > 0) eventAt(t).npm = intervals.reduce((sum, part) => sum + part.count, 0) * 60000 / elapsed;
+    previous = t;
+  }
+  for (const press of presses) if (!press.correct) eventAt(press.t).errors++;
+  return [...events.values()].sort((a, b) => a.second - b.second);
+}
+
 /**
  * Compute results from a finished engine.
  * Every item is eventually played correctly, so speed counts all completed items: wrong notes
- * cost time (and accuracy) rather than being skipped. The first item starts the clock, so it is
- * excluded from speed (it took no measurable time).
+ * cost time and accuracy. An opening strike (including a chord played together) supplies
+ * the reference time for the first interval between targets.
  * @template {import("./engine.js").EngineItem} Item
  * @param {import("./engine.js").TestEngine<Item>} engine
- * @param {Pick<import("./settings.js").Settings, "mode" | "timeLimit">} cfg
  * @param {{ peakNpm?: number }} [options]
  */
-export function computeResults(engine, cfg, { peakNpm = 0 } = {}) {
+export function computeResults(engine, { peakNpm = 0 } = {}) {
   const start = engine.startTime;
-  const end = cfg.mode === "time" ? start + cfg.timeLimit * 1000 : engine.endTime;
-  const durationMs = Math.max(1, end - start);
-  const minutes = durationMs / 60000;
+  const end = engine.endTime;
+  const durationMs = Math.max(0, end - start);
   const resolved = engine.results.filter((r) => r.t <= end);
-  const timed = resolved.slice(1).filter((r) => !r.missed); // attack: missed notes aren't speed
+  const first = resolved[0];
+  // Keys within one chord window can be delivered as separate MIDI events for one gesture.
+  const openingStrike = first && !first.missed && first.t - start <= engine.opts.chordWindow ? first : null;
+  const paceStart = openingStrike?.t ?? start;
+  const minutes = (end - paceStart) / 60000;
+  const timed = resolved.filter((r) => !r.missed && r !== openingStrike);
   const presses = engine.presses.filter((p) => p.t <= end && !(p.replay && p.correct)); // replays after a rewind don't add to accuracy
   const correctPresses = presses.filter((p) => p.correct).length;
 
@@ -33,23 +61,10 @@ export function computeResults(engine, cfg, { peakNpm = 0 } = {}) {
   const mean = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : 0;
   const sd = gaps.length ? Math.sqrt(gaps.reduce((a, g) => a + (g - mean) ** 2, 0) / gaps.length) : 0;
 
-  const series = [];
-  const seconds = Math.max(1, Math.ceil(durationMs / 1000));
-  for (let s = 1; s <= seconds; s++) {
-    const tEnd = start + Math.min(s * 1000, durationMs);
-    const elapsed = (tEnd - start) / 60000;
-    const upTo = timed.filter((r) => r.t <= tEnd);
-    series.push({
-      second: s,
-      npm: upTo.length / elapsed,
-      errors: presses.filter((p) => !p.correct && p.t > tEnd - 1000 && p.t <= tEnd).length,
-    });
-  }
-
   const pitches = [...engine.pitchStats.entries()].map(([midi, s]) => ({ midi, ...s }));
 
   return {
-    npm: Math.round(timed.length / minutes),
+    npm: minutes > 0 ? Math.round(timed.length / minutes) : 0,
     acc: presses.length ? Math.round((correctPresses / presses.length) * 100) : 0,
     consistency: gaps.length > 1 && mean > 0 ? Math.round(kogasa(sd / mean)) : 0,
     reactionMs: Math.round(mean),
@@ -60,14 +75,15 @@ export function computeResults(engine, cfg, { peakNpm = 0 } = {}) {
     score: resolved.filter((r) => !r.missed).length,
     missedItems: resolved.filter((r) => r.missed).length,
     peakNpm: Math.round(peakNpm),
-    series,
+    durationMs,
+    series: paceSeries(start, paceStart, timed, presses),
     pitches,
   };
 }
 
 const testType = (cfg, fifths, minor, harmonic) => {
   const value = modeValue(cfg);
-  const mode = value ? `${cfg.mode} ${value}` : cfg.mode;
+  const mode = [MODE_LABELS[cfg.mode], value].filter(Boolean).join(" ");
   const extras = [cfg.chords && "chords", ["harmony", "melodic"].includes(cfg.generation) && cfg.generation, cfg.accidentals === "chromatic" && "chromatic", cfg.memory && `memory ${cfg.memoryBatch}`, cfg.ear && (cfg.earBatch > 1 ? `ear ${cfg.earBatch}` : "ear")].filter(Boolean);
   if (cfg.flash) extras.push(`flash · ${cfg.flashDuration / 1000}s preview`);
   return [mode, `${cfg.clef === "grand" ? "grand staff" : cfg.clef} · ${keyName(fifths, minor, harmonic)}`, extras.join(" · ")].filter(Boolean);
@@ -83,7 +99,7 @@ export function renderResults(container, r, { cfg, fifths, minor = false, harmon
   const attack = cfg.mode === "attack";
   const type = [rank?.ranked ? `ranked · ${rank.level.id}` : "practice", ...testType(cfg, fifths, minor, harmonic)];
   const headline = attack
-    ? stat(`score${crown}`, r.score, "notes (or chords) played before running out of lives")
+    ? stat(`score${crown}`, r.score, "notes (or chords) played before the run ended")
     : stat(`npm${crown}`, r.npm, "notes (or chords) played per minute");
   const modeStats = attack
     ? `${stat("speed reached", `${r.peakNpm} npm`, "how fast the notes were moving at the end")}
@@ -98,7 +114,7 @@ export function renderResults(container, r, { cfg, fifths, minor = false, harmon
       </div>
       <div class="chart-box">
         <div class="chart-legend">
-          <span><i class="swatch line main"></i>npm</span>
+          <span title="Pace over the last ${PACE_INTERVALS} measured intervals"><i class="swatch line main"></i>recent npm</span>
           <span><i class="swatch cross"></i>wrong notes</span>
         </div>
         <div class="chart"></div>
@@ -123,33 +139,42 @@ export function renderResults(container, r, { cfg, fifths, minor = false, harmon
     </div>`;
   renderMissPiano(container.querySelector(".miss-piano"), r.pitches);
   const chart = container.querySelector(".chart");
-  const observer = new ResizeObserver(() => renderChart(chart, r.series));
+  const observer = new ResizeObserver(() => renderChart(chart, r.series, r.durationMs / 1000));
   observer.observe(chart);
   return observer;
 }
 
-function renderChart(el, series) {
+const timeLabel = (second) => `${Number(second.toFixed(3))}s`;
+
+function renderChart(el, series, duration) {
   const height = el.clientHeight;
   const pad = { left: 36, right: 18, top: 8, bottom: 22 };
   const plotWidth = (el.clientWidth || 600) - pad.left - pad.right;
-  const tickCount = Math.max(1, Math.min(series.length, 10, Math.floor(plotWidth / 40)));
-  const xLabels = Array.from({ length: tickCount }, (_, i) => {
-    const index = Math.round(((i + 1) * series.length) / tickCount) - 1;
-    return [index, series[index].second];
-  });
+  const tickCount = Math.max(1, Math.min(10, Math.floor(plotWidth / 76)));
+  const spacing = niceTimeStep(duration / tickCount);
+  const xLabels = [[0, "0s"]];
+  for (let t = spacing; t <= duration - spacing * 0.8; t += spacing) xLabels.push([t, timeLabel(t)]);
+  if (duration > 0) xLabels.push([duration, timeLabel(duration)]);
+  const onlyPacePoint = series.filter((p) => p.npm != null).length === 1;
   pointsChart(el, {
     points: series.map(({ npm, second, errors }) => ({
-      y: npm, errors,
-      tip: `<b>${second}s</b><span><i class="swatch line main"></i>npm ${Math.round(npm)}</span><span><i class="swatch cross"></i>wrong notes ${errors}</span>`,
+      x: second, y: npm, errors,
+      tip: `<b>${timeLabel(second)}</b>${npm == null ? "" : `<span><i class="swatch line main"></i>recent npm ${Math.round(npm)}</span>`}${errors ? `<span><i class="swatch cross"></i>wrong notes ${errors}</span>` : ""}`,
     })),
     lines: [{ values: series.map((point) => point.npm), cls: "main" }],
-    height, pad, xLabels, ySteps: height - pad.top - pad.bottom < 64 ? 2 : 4,
-    ariaLabel: "notes per minute over time",
+    height, pad, xLabels, xMax: duration, ySteps: height - pad.top - pad.bottom < 64 ? 2 : 4,
+    ariaLabel: "Recent notes per minute and wrong notes over elapsed playing time",
     hoverRadius: 4,
-    mark({ errors }, x, y) {
-      const dot = series.length === 1 ? `<circle class="dot main" cx="${x}" cy="${y}" r="4"/>` : "";
-      const cross = errors ? `<path class="error-mark" d="M${x - 4} ${y - 4}l8 8m0-8l-8 8"/>` : "";
+    mark(point, x, y) {
+      const dot = onlyPacePoint && point.y != null ? `<circle class="dot main" cx="${x}" cy="${y}" r="4"/>` : "";
+      const cross = point.errors ? `<path class="error-mark" d="M${x - 4} ${height - pad.bottom - 4}l8 8m0-8l-8 8"/>` : "";
       return dot + cross;
     },
   });
+}
+
+function niceTimeStep(target) {
+  if (target <= 0) return 1;
+  const unit = 10 ** Math.floor(Math.log10(target));
+  return [1, 2, 5, 10].find((step) => step * unit >= target) * unit;
 }

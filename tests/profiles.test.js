@@ -9,7 +9,7 @@ import { notationKey } from "../js/history.js";
 
 initProfiles();
 
-test("each presentation keeps its own test settings", () => {
+test("each presentation keeps its notation while sharing format and length", () => {
   settings.reset();
   settings.set("clef", "bass");
   settings.set("notesCount", 32);
@@ -21,7 +21,7 @@ test("each presentation keeps its own test settings", () => {
   assert.equal(settings.get("clef"), "treble");
   settings.set("ledgerLines", 4);
   presentation("default");
-  assert.deepEqual([settings.get("clef"), settings.get("notesCount"), settings.get("ledgerLines")], ["bass", 32, DEFAULTS.ledgerLines]);
+  assert.deepEqual([settings.get("clef"), settings.get("notesCount"), settings.get("ledgerLines")], ["bass", 8, DEFAULTS.ledgerLines]);
   presentation("ear");
   assert.deepEqual([settings.get("clef"), settings.get("notesCount")], ["treble", 8]);
   presentation("memory");
@@ -57,7 +57,7 @@ test("share groups: the test and notation settings, each once", () => {
 
 test("shared settings round-trip, presentation first", () => {
   settings.reset();
-  const code = encodeSettings(["test", "notation"], { ...DEFAULTS, ear: true, earBatch: 3, clef: "grand", keySignature: "random#3" });
+  const code = encodeSettings(["test", "notation"], { ...DEFAULTS, ear: true, earBatch: 3, clef: "grand", handBalance: 0, keySignature: "random#3" });
   const data = decodeSettings(code);
   assert.deepEqual(Object.keys(data).sort(), [...SHARE_GROUPS[0].keys, ...SHARE_GROUPS[1].keys].sort());
   applySettings(data);
@@ -81,11 +81,45 @@ test("melodic generation stays global when switching presentations and applying 
   settings.reset();
 });
 
+test("shared notation carries hand averages and balance while older links preserve or migrate them", () => {
+  settings.reset();
+  const arrangement = { clef: "grand", leftNotes: 3.75, rightNotes: 1.25, handBalance: -45, harmonyBatch: 8 };
+  applySettings(decodeSettings(encodeSettings(["notation"], { ...DEFAULTS, ...arrangement })));
+  const oldCode = Buffer.from(JSON.stringify({ g: ["notation"], n: 3, v: { clef: "grand" } })).toString("base64url");
+  applySettings(decodeSettings(oldCode));
+  settings.set("leftNotes", 5.25);
+  settings.set("rightNotes", 1.1);
+  settings.set("handBalance", 101);
+  for (const [key, value] of Object.entries(arrangement)) assert.deepEqual(settings.get(key), value);
+  const ranges = Buffer.from(JSON.stringify({ g: ["notation"], n: 4, v: { rightNotes: [2, 5] } })).toString("base64url");
+  applySettings(decodeSettings(ranges));
+  assert.deepEqual([settings.get("leftNotes"), settings.get("rightNotes")], [2, 3.5]);
+  assert.deepEqual([settings.get("clef"), settings.get("handBalance")], ["treble", 100]);
+  const oldBass = Buffer.from(JSON.stringify({ g: ["notation"], n: 5, v: { clef: "bass", handBalance: 50 } })).toString("base64url");
+  applySettings(decodeSettings(oldBass));
+  assert.deepEqual([settings.get("clef"), settings.get("handBalance")], ["bass", -100]);
+  settings.reset();
+});
+
+test("legacy hand ranges and entry frequencies migrate to average sizes and pitch balance", async (t) => {
+  const previous = globalThis.localStorage;
+  t.after(() => { globalThis.localStorage = previous; });
+  globalThis.localStorage = { getItem: () => JSON.stringify({
+    clef: "grand", leftHand: "chords", rightHand: "single", maxChordNotes: 4, leftSpacing: 4, rightSpacing: 1,
+  }) };
+  const { settings: migrated } = await import("../js/settings.js?legacy-hand-migration");
+  assert.equal(migrated.get("leftNotes"), 4);
+  assert.equal(migrated.get("rightNotes"), 1);
+  assert.equal(migrated.get("handBalance"), 0);
+  globalThis.localStorage = { getItem: () => JSON.stringify({ leftNotes: [2, 5], rightNotes: [4, 4] }) };
+  const { settings: ranges } = await import("../js/settings.js?hand-ranges");
+  assert.deepEqual([ranges.get("leftNotes"), ranges.get("rightNotes")], [3.5, 4]);
+});
+
 test("Flash is off by default and uses the same batch and profile as Classic Memory", () => {
   settings.reset();
   presentation("memory");
   assert.equal(isFlash(settings.all()), false);
-  settings.set("mode", "attack");
   settings.set("clef", "bass");
   settings.set("memoryBatch", 16);
   settings.set("memoryPresets", [4, 12, 16]);
@@ -93,7 +127,7 @@ test("Flash is off by default and uses the same batch and profile as Classic Mem
   assert.equal(isFlash(settings.all()), true);
   assert.equal(presentationOf(settings.all()), "memory");
   assert.equal(settings.get("mode"), "notes");
-  settings.set("mode", "attack");
+  settings.set("mode", "attack"); // An active Flash test cannot switch to Attack.
   assert.equal(settings.get("mode"), "notes");
   settings.set("memoryBatch", 12);
   settings.set("notesCount", 32);
@@ -141,26 +175,28 @@ test("links from before quick picks leave yours as they are", () => {
   settings.reset();
 });
 
-test("settings changed along with another one are announced too", () => {
+test("switching to Pieces preserves the generated test format", () => {
   settings.reset();
   presentation("ear");
   const seen = [];
   const unsubscribe = settings.subscribe((key, value) => seen.push([key, value]));
   presentation("memory");
   assert.deepEqual(seen.filter(([k]) => PRESENTATION_KEYS.includes(k)), [["memory", true], ["ear", false]]);
-  settings.set("mode", "attack");
+  settings.set("mode", "zen");
   seen.length = 0;
-  settings.set("memoryFlash", true); // flash has no attack mode
+  settings.set("material", "pieces");
+  settings.set("mode", "zen");
   unsubscribe();
-  assert.deepEqual(seen, [["memoryFlash", true], ["mode", "notes"]]);
+  assert.deepEqual(seen, [["material", "pieces"]]);
+  assert.equal(settings.get("mode"), "zen");
   settings.reset();
 });
 
-test("switching from Attack to Flash Memory keeps the restored mode", () => {
+test("Attack keeps its format in Memory and suspends Flash until a compatible format is selected", () => {
   settings.reset();
   presentation("memory");
   settings.set("memoryFlash", true);
-  settings.set("mode", "time");
+  settings.set("material", "pieces");
   presentation("default");
   settings.set("mode", "attack");
 
@@ -168,10 +204,25 @@ test("switching from Attack to Flash Memory keeps the restored mode", () => {
   const unsubscribe = settings.subscribe((key, value) => { if (key === "mode") seen.push(value); });
   presentation("memory");
   unsubscribe();
-  assert.deepEqual(seen, ["time"]);
-  presentation("default");
+  assert.deepEqual(seen, []);
   assert.equal(settings.get("mode"), "attack");
-  presentation("memory");
+  assert.equal(settings.get("material"), "pieces");
+  assert.equal(isFlash(settings.all()), true);
+  settings.set("material", "generated");
+  assert.equal(isFlash(settings.all()), false);
+  settings.set("mode", "time");
   assert.equal(settings.get("mode"), "time");
+  assert.equal(isFlash(settings.all()), true);
+  settings.reset();
+});
+
+test("shared links preserve piece formats and convert the old Pieces mode", () => {
+  settings.reset();
+  const legacy = Buffer.from(JSON.stringify({ g: ["test"], v: { mode: "pieces" }, n: 2 })).toString("base64url");
+  applySettings(decodeSettings(legacy));
+  assert.deepEqual([settings.get("material"), settings.get("mode")], ["pieces", "notes"]);
+  const code = encodeSettings(["test"], { ...DEFAULTS, material: "pieces", mode: "attack", attackSpeed: 45, pieceDifficulty: "hard" });
+  applySettings(decodeSettings(code));
+  assert.deepEqual([settings.get("material"), settings.get("mode"), settings.get("attackSpeed"), settings.get("pieceDifficulty")], ["pieces", "attack", 45, "hard"]);
   settings.reset();
 });

@@ -1,7 +1,7 @@
 // SVG staff renderer. All geometry is in staff spaces (distance between two staff lines);
 // the SVG viewBox maps staff spaces to pixels.
 import { GLYPHS } from "./data/glyphs.js";
-import { CLEFS, diatonicOf, keyAlter, keySignature, midiOf, STEP_NAMES } from "./music.js";
+import { CLEFS, diatonicOf, keyAlter, keySignature, midiOf, pitchFromMidi, STEP_NAMES } from "./music.js";
 
 const NS = "http://www.w3.org/2000/svg";
 // SMuFL engraving defaults (Bravura), in staff spaces.
@@ -45,7 +45,7 @@ export function staffGeometry({ clef, ledgerLines }) {
 }
 
 /** Horizontal layout of everything before the first item. */
-function headerLayout(geo, fifths) {
+function headerLayout(geo, fifths, meter) {
   let x = 0.5;
   let brace = null;
   if (geo.grand) {
@@ -61,23 +61,27 @@ function headerLayout(geo, fifths) {
   const accName = fifths > 0 ? "accidentalSharp" : "accidentalFlat";
   const keyStep = GLYPHS[accName].advance + 0.12;
   const n = Math.abs(fifths);
-  const itemsStart = keyX + n * keyStep + (n ? 0.8 : 0.2);
-  return { brace, lineStart, clefX, keyX, keyStep, accName, itemsStart };
+  const meterX = keyX + n * keyStep + (n ? 0.8 : 0.2);
+  const itemsStart = meterX + (meter ? 2.6 : 0);
+  return { brace, lineStart, clefX, keyX, keyStep, accName, itemsStart, meterX };
 }
 
 // Note-name labels sit right of the noteheads, so they need extra room in each slot.
 export const slotWidth = (chords, noteNames) => (chords ? 5.5 : 4.5) + (noteNames ? (chords ? 2 : 1.3) : 0);
 
+// A written rest following a note occupies its own space but has no input index.
+export const staffSlots = (item) => item.rhythm?.restAfter ? 1.65 : 1;
+
 /** How many items fit in a line of the given width (in staff spaces). */
-export function lineCapacity(widthUnits, { clef, ledgerLines, fifths, chords, noteNames }) {
-  const head = headerLayout(staffGeometry({ clef, ledgerLines }), fifths);
+export function lineCapacity(widthUnits, { clef, ledgerLines, fifths, chords, noteNames, meter }) {
+  const head = headerLayout(staffGeometry({ clef, ledgerLines }), fifths, meter);
   const free = widthUnits - head.itemsStart - ACC_ROOM - HEAD_W - 0.5;
   return Math.max(1, Math.floor(free / slotWidth(chords, noteNames)) + 1);
 }
 
 /** Keep a whole batch on one staff by shrinking its staff spaces when necessary. */
-export function fitStaffSpace(width, staffSpace, count, { clef, ledgerLines, fifths, chords, noteNames }) {
-  const { itemsStart } = headerLayout(staffGeometry({ clef, ledgerLines }), fifths);
+export function fitStaffSpace(width, staffSpace, count, { clef, ledgerLines, fifths, chords, noteNames, meter }) {
+  const { itemsStart } = headerLayout(staffGeometry({ clef, ledgerLines }), fifths, meter);
   return Math.min(staffSpace, width / (itemsStart + count * slotWidth(chords, noteNames) + 0.5));
 }
 
@@ -95,7 +99,7 @@ export function renderStaff(container, opts) {
     for (const staff of Object.keys(geo.tops)) geo.tops[staff] += 1.6;
     geo.height += 1.6;
   }
-  const head = headerLayout(geo, opts.fifths);
+  const head = headerLayout(geo, opts.fifths, opts.meter);
   const slot = slotWidth(opts.chords, opts.noteNames);
   const yOf = (staff, d) => geo.tops[staff] + 4 - (d - CLEFS[staff].bottom) / 2;
 
@@ -114,6 +118,10 @@ export function renderStaff(container, opts) {
   const lineEnd = W - 0.3;
   for (const [staff, top] of Object.entries(geo.tops)) {
     for (let i = 0; i < 5; i++) hline(head.lineStart, lineEnd, top + i, ENG.staffLine, furniture, "staff-line");
+    opts.meter?.forEach((digit, i) => {
+      const name = `timeSig${digit}`;
+      glyph(name, head.meterX + (1.9 - GLYPHS[name].advance) / 2, top + 1 + 2 * i, furniture, "time-signature");
+    });
     const clef = CLEFS[staff];
     glyph(clef.glyph, head.clefX, yOf(staff, clef.glyphAt), furniture, "clef");
     keySignature(opts.fifths, staff).forEach((acc, i) =>
@@ -145,21 +153,33 @@ export function renderStaff(container, opts) {
   }
 
   // Items.
-  const slotLeft = (k) => head.itemsStart + k * slot;
+  const positions = [head.itemsStart];
+  for (const item of opts.items) positions.push(positions.at(-1) + slot * staffSlots(item));
+  const slotLeft = (k) => positions[k];
 
   // Divider lines every `barEvery` items (counted from the start of the test, so they stay put
   // across lines), just left of the item's accidental room. Grand staff: one line through both staves.
-  if (opts.barEvery) {
+  if (opts.barEvery || opts.items[0]?.rhythm) {
     const tops = Object.values(geo.tops);
     const y1 = Math.min(...tops);
     const y2 = Math.max(...tops) + 4;
-    const offset = opts.indexOffset ?? 0;
-    for (let k = 1; k < opts.items.length; k++) {
-      if ((offset + k) % opts.barEvery !== 0) continue;
-      const x = r(slotLeft(k) - 0.3);
-      el("line", { x1: x, x2: x, y1: r(y1), y2: r(y2), "stroke-width": ENG.barline, class: "barline divider" }, parent);
-    }
+    const barline = (x, weight = ENG.barline) => el("line", { x1: r(x), x2: r(x), y1, y2, "stroke-width": weight, class: "barline divider" }, parent);
+    opts.items.forEach((item, k) => {
+      if (item.rhythm) {
+        if (!item.barEnd) return;
+        const x = Math.min(lineEnd, slotLeft(k + 1) - 0.25);
+        const repeat = item.barEnd === "end-repeat";
+        barline(x, repeat ? 0.44 : ENG.barline);
+        if (item.barEnd === "double" || repeat) barline(x - (repeat ? 0.6 : 0.36));
+        if (repeat) {
+          for (const top of tops) {
+            for (const dy of [1.5, 2.5]) el("circle", { cx: x - 1.04, cy: top + dy, r: 0.2, class: "repeat-dot" }, parent);
+          }
+        }
+      } else if (k && ((opts.indexOffset ?? 0) + k) % opts.barEvery === 0) barline(slotLeft(k) - 0.3);
+    });
   }
+  const beams = layoutBeams(opts.items, positions);
   const itemNodes = opts.items.map((item, k) => {
     const g = el("g", { class: "item pending", "data-index": k, "data-midi": item.notes.map(midiOf).join(" ") }, parent);
     const x = slotLeft(k) + ACC_ROOM;
@@ -169,7 +189,26 @@ export function renderStaff(container, opts) {
     if (item.bassCount && item.bassCount < item.notes.length) {
       drawItem(g, { staff: "bass", notes: item.notes.slice(0, item.bassCount) }, x, (d) => yOf("bass", d), opts.fifths, opts.noteNames);
       drawItem(g, { staff: "treble", notes: item.notes.slice(item.bassCount) }, x, (d) => yOf("treble", d), opts.fifths, opts.noteNames);
-    } else drawItem(g, item, x, (d) => yOf(item.staff, d), opts.fifths, opts.noteNames);
+    } else drawItem(g, item, x, (d) => yOf(item.staff, d), opts.fifths, opts.noteNames, beams[k]);
+    const rhythm = item.rhythm;
+    if (rhythm) {
+      const drawRest = (staff, ticks, rx, offset = 0) => glyph(ticks === 1 ? "rest16th" : "rest8th", rx, geo.tops[staff] + 2 + offset, g, "rest");
+      if (rhythm.restAfter) drawRest(item.staff, rhythm.restAfter, x + slot * 0.8);
+      for (const rest of rhythm.rests ?? []) drawRest(rest.staff, rest.ticks, x, rest.offset);
+      // A tied continuation sounds from its original attack. Draw it alongside the
+      // treble note at this beat, without adding a second bass input target.
+      if (rhythm.continuation != null) {
+        const continuation = { staff: "bass", notes: [pitchFromMidi(rhythm.continuation)], rhythm: { ticks: 4, stem: "Up", accidental: false } };
+        drawItem(g, continuation, x, (d) => yOf("bass", d), opts.fifths, false);
+      }
+      if (rhythm.tieTo || (rhythm.continuation != null && k < 3)) {
+        const from = rhythm.tieTo ? x + 0.6 : head.itemsStart;
+        const to = rhythm.tieTo ? Math.min(lineEnd, (positions[k + rhythm.tieTo] ?? lineEnd) + ACC_ROOM + 0.3) : x + 0.3;
+        const pitch = rhythm.tieTo ? item.notes[0] : pitchFromMidi(rhythm.continuation);
+        const y = yOf("bass", diatonicOf(pitch)) + 0.65;
+        if (to > from) el("path", { class: "tie", d: `M${from} ${y} Q${(from + to) / 2} ${y + 1.3} ${to} ${y} Q${(from + to) / 2} ${y + 1.65} ${from} ${y}Z` }, g);
+      }
+    }
     return g;
   });
 
@@ -252,7 +291,7 @@ export function renderStaff(container, opts) {
       }
       const k = Math.floor(pos);
       ghost.style.display = "";
-      ghost.style.transform = `translate(${r(slotLeft(k) + (pos - k) * slot)}px, ${r(caretTop(opts.items[k]))}px)`;
+      ghost.style.transform = `translate(${r(slotLeft(k) + (pos - k) * (slotLeft(k + 1) - slotLeft(k)))}px, ${r(caretTop(opts.items[k]))}px)`;
     },
     /** Wrong note: shake the item and flash it red; it stays current. */
     shakeItem(k) {
@@ -286,7 +325,7 @@ function drawCaret(g, style, slot, ledgerLines, span = 0) {
   return null;
 }
 
-function drawItem(g, item, nx, yOf, fifths, noteNames) {
+function drawItem(g, item, nx, yOf, fifths, noteNames, beam) {
   const bottom = CLEFS[item.staff].bottom;
   const top = bottom + 8;
   const notes = item.notes.map((p) => ({ p, d: diatonicOf(p) })).sort((a, b) => a.d - b.d);
@@ -310,7 +349,7 @@ function drawItem(g, item, nx, yOf, fifths, noteNames) {
   for (let d = bottom - 2; d >= lo; d -= 2) hline(lx1, lx2, yOf(d), ENG.ledger, g, "ledger");
 
   // Accidentals: placed top to bottom, each in the first column clear of others within 3 spaces.
-  const withAcc = notes.filter((n) => n.p.alter !== keyAlter(fifths, n.p.step));
+  const withAcc = notes.filter((n) => item.rhythm ? item.rhythm.accidental : n.p.alter !== keyAlter(fifths, n.p.step));
   const columns = [];
   for (const n of [...withAcc].reverse()) {
     let c = 0;
@@ -320,7 +359,11 @@ function drawItem(g, item, nx, yOf, fifths, noteNames) {
     glyph(name, nx - 0.2 - GLYPHS[name].advance - c * ACC_COL, yOf(n.d), g, "accidental");
   }
 
-  for (const n of notes) glyph(HEAD, nx + (n.shift ? HEAD_W - 0.05 : 0), yOf(n.d), g, "notehead");
+  for (const n of notes) {
+    const x = nx + (n.shift ? HEAD_W - 0.05 : 0);
+    if (item.rhythm) drawRhythmicNote(g, x, yOf(n.d), n.d, bottom, item.rhythm, beam);
+    else glyph(HEAD, x, yOf(n.d), g, "notehead");
+  }
 
   // Note names (helper): right of the noteheads; a label a second above the previous one steps
   // further right so the two don't overlap.
@@ -334,4 +377,55 @@ function drawItem(g, item, nx, yOf, fifths, noteNames) {
       prevLabel = { d: n.d, col };
     }
   }
+}
+
+// Split each beam at the midpoints between attacks. Hiding or colouring a note
+// then affects its own part of the beam, including during Memory and Ear practice.
+function layoutBeams(items, positions) {
+  const beams = [];
+  for (let first = 0; first < items.length; first++) {
+    let last = first;
+    while (last + 1 < items.length && items[last].rhythm?.beamToNext) last++;
+    if (first === last) continue;
+    const ds = items.slice(first, last + 1).map((item) => diatonicOf(item.notes[0]));
+    const middle = CLEFS[items[first].staff].bottom + 4;
+    const up = ds.reduce((sum, d) => sum + d, 0) / ds.length < middle;
+    const extreme = up ? Math.max(...ds) : Math.min(...ds);
+    for (let k = first; k <= last; k++) {
+      const left = k > first ? (positions[k - 1] - positions[k]) / 2 : 0;
+      const right = k < last ? (positions[k + 1] - positions[k]) / 2 : 0;
+      const segments = [[left, right]];
+      if (items[k].rhythm.ticks === 1) {
+        const prev = k > first && items[k - 1].rhythm.ticks === 1;
+        const next = k < last && items[k + 1].rhythm.ticks === 1;
+        segments.push([prev ? left : !next && left ? -0.9 : 0, next ? right : !prev && !left ? 0.9 : 0]);
+      }
+      beams[k] = { up, tip: (ds[k - first] - extreme) / 2 + (up ? -3.3 : 3.3), segments };
+    }
+    first = last;
+  }
+  return beams;
+}
+
+function drawRhythmicNote(parent, x, y, position, bottom, rhythm, beam) {
+  const { ticks, grace } = rhythm;
+  const dotted = [3, 6, 12].includes(ticks);
+  const base = dotted ? ticks * 2 / 3 : ticks;
+  const head = base >= 16 ? HEAD : base >= 8 ? "noteheadHalf" : "noteheadBlack";
+  const group = el("g", { transform: `translate(${r(x)} ${r(y)})${grace ? " scale(0.7)" : ""}` }, parent);
+  glyph(head, 0, 0, group, "notehead");
+  const w = GLYPHS[head].advance;
+  if (dotted) el("circle", { cx: w + 0.45, cy: (position - bottom) % 2 === 0 ? -0.5 : 0, r: 0.19 }, group);
+  if (base >= 16) return;
+  const direction = rhythm.stem ?? (position >= bottom + 4 ? "Down" : "Up");
+  const up = beam?.up ?? (direction === "Up");
+  const sx = up ? w - 0.12 : 0;
+  const tip = beam?.tip ?? (up ? -3.5 : 3.5);
+  el("rect", { class: "stem", x: sx, y: up ? tip : 0.1, width: 0.12, height: Math.abs(tip) - 0.1 }, group);
+  if (beam) {
+    beam.segments.forEach(([left, right], i) => {
+      const y = up ? tip + i * 0.75 : tip - 0.45 - i * 0.75;
+      el("rect", { class: "beam", x: sx + left, y, width: right - left + 0.12, height: 0.45 }, group);
+    });
+  } else if (base <= 2) glyph(`flag${base === 1 ? "16th" : "8th"}${direction}`, sx, tip, group, "flag");
 }
