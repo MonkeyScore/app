@@ -1340,6 +1340,7 @@ function draw() {
       const message = document.createElement("p");
       message.className = "test-range-empty";
       message.setAttribute("role", "status");
+      // TODO: In Harmony mode, distinguish an empty note pool from playable notes that share no triad (e.g. B3/C4 in C major).
       message.textContent = "No notes fit this key, clef, and MIDI range. Try another clef, more ledger lines, or turn off fit notes to keyboard.";
       els.staff.style.minHeight = "";
       els.staff.replaceChildren(message);
